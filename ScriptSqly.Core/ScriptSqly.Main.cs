@@ -3348,6 +3348,7 @@ WHERE NOT EXISTS (SELECT 1 FROM TCOD_Countries AS target WHERE target.[Code]=see
                     FloatTafsiliScript(db); //Safir: تفصیلی شناور — شخصِ شناور (SAFIR_FLOAT_TAF) و ستونِ اتصالِ TDETA_HES.FLOAT_CODE
                     FloatTafsiliLevelsScript(db); //Safir: تفصیلی شناور — ستونِ اتصالِ FLOAT_CODE روی تفصیلی‌های سطحِ ۲ تا ۴ (پرسنل)
                     Pay2LeaveWorkflowScript(db);
+                    SpecialF1FormsScript(db); //Safir: فرم‌های SANAD_AMALKARD (صدور سند عملکرد) و WIN_ZCHRBI (پارامترهای خرید شیر)
                 }
 
                 //1405/03/05

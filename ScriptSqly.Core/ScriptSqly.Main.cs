@@ -3349,6 +3349,7 @@ WHERE NOT EXISTS (SELECT 1 FROM TCOD_Countries AS target WHERE target.[Code]=see
                     FloatTafsiliLevelsScript(db); //Safir: تفصیلی شناور — ستونِ اتصالِ FLOAT_CODE روی تفصیلی‌های سطحِ ۲ تا ۴ (پرسنل)
                     Pay2LeaveWorkflowScript(db);
                     SpecialF1FormsScript(db); //Safir: فرم‌های SANAD_AMALKARD (صدور سند عملکرد) و WIN_ZCHRBI (پارامترهای خرید شیر)
+                    MoadianApiModeScript(db); //Safir: حالت اتصال به سامانه مودیان (SAZMAN.MOADIAN_USE_V2: پیش فرض نسخه ۱، اختیاری نسخه ۲)
                 }
 
                 //1405/03/05

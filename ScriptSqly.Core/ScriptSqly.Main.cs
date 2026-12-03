@@ -3350,6 +3350,7 @@ WHERE NOT EXISTS (SELECT 1 FROM TCOD_Countries AS target WHERE target.[Code]=see
                     Pay2LeaveWorkflowScript(db);
                     SpecialF1FormsScript(db); //Safir: فرم‌های SANAD_AMALKARD (صدور سند عملکرد) و WIN_ZCHRBI (پارامترهای خرید شیر)
                     MoadianApiModeScript(db); //Safir: حالت اتصال به سامانه مودیان (SAZMAN.MOADIAN_USE_V2: پیش فرض نسخه ۱، اختیاری نسخه ۲)
+                    UserFavoritesScript(db); //Safir: «پرکاربردهای من» صفحه اصلی (SAFIR_USER_FAVORITE)
                 }
 
                 //1405/03/05

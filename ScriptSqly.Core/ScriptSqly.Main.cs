@@ -3354,6 +3354,7 @@ WHERE NOT EXISTS (SELECT 1 FROM TCOD_Countries AS target WHERE target.[Code]=see
                     LandedCostScript(db); //Safir: برگه هزینه خرید — تسهیم حمل، بیمه، گمرک و اصلاح بها روی بهای کالا (SAFIR_LANDED_COST*)
                     AmvalRevaluationScript(db); //Safir: اموال — تجدید ارزیابی، کاهش ارزش و تغییر روش استهلاک (AMVAL_ADJ)
                     Pay2HrScript(db); //Safir: منابع انسانی — جذب و استخدام، ارزیابی عملکرد و آموزش پرسنل (PAY2_HR_*، فرم PAY2_HR)
+                    AccountBudgetScript(db); //Safir: بودجه حساب‌ها و مقایسه با عملکرد (ACC_BUDGET و فرمِ ACC_BUDGET)
                 }
 
                 //1405/03/05

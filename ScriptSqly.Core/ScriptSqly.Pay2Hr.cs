@@ -6,7 +6,7 @@ namespace ScriptSqly.Migrations
     {
         /// <summary>
         /// منابع انسانی فراتر از حقوق در Safir: جذب و استخدام، ارزیابی عملکرد و آموزش (PAY2_HR_*، فرم PAY2_HR).
-        /// متن زیر باید مو‌به‌مو با Server/Database/102-pay2-hr.sql در مخزن Safir یکی بماند.
+        /// متن زیر باید مو‌به‌مو با Server/Database/111-pay2-hr.sql در مخزن Safir یکی بماند.
         /// </summary>
         private static void Pay2HrScript(SqlConnection db)
         {

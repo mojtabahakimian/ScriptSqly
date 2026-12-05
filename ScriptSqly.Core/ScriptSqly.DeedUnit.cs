@@ -6,7 +6,7 @@ namespace ScriptSqly.Migrations
     {
         /// <summary>
         /// بخش و شعبه‌ی سند حسابداری (SAFIR_DEED_UNIT: هر سند به کدام واحد ِ DEPART تعلق دارد؛ کلید DEED_HED.base).
-        /// متن زیر باید مو‌به‌مو با Server/Database/102-deed-unit.sql در مخزن Safir یکی بماند.
+        /// متن زیر باید مو‌به‌مو با Server/Database/124-deed-unit.sql در مخزن Safir یکی بماند.
         /// </summary>
         private static void DeedUnitScript(SqlConnection db)
         {

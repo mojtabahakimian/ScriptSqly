@@ -7,7 +7,7 @@ namespace ScriptSqly.Migrations
         /// <summary>
         /// اموال در Safir: تجدید ارزیابی، کاهش ارزش و تغییر روش یا نرخ استهلاک (جدول AMVAL_ADJ کنار AMVAL ِ WPF).
         ///
-        /// متن زیر باید مو‌به‌مو با Server/Database/102-amval-revaluation.sql در مخزن Safir یکی بماند
+        /// متن زیر باید مو‌به‌مو با Server/Database/110-amval-revaluation.sql در مخزن Safir یکی بماند
         /// (آزمون AmvalTests.Revaluation_migration_matches_the_ScriptSqly_copy همین را می‌سنجد). idempotent است.
         /// </summary>
         private static void AmvalRevaluationScript(SqlConnection db)

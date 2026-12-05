@@ -3359,6 +3359,7 @@ WHERE NOT EXISTS (SELECT 1 FROM TCOD_Countries AS target WHERE target.[Code]=see
                     DistributionScript(db); //Safir: پخش مویرگی — ظروف امانی، سهمیه فروش و پیش‌ویزیتِ آفلاین (DIST_*، فرم‌های DIST_CONTAINER و DIST_QUOTA)
                     BpmFormsScript(db); //Safir: فرم ساز و گردش کار (SAFIR_BPM_FORM، SAFIR_BPM_REQ، SAFIR_BPM_LOG و فرم BPM_DESIGN)
                     DabirScript(db); //Safir: دبیرخانه و مکاتبات اداری (SAFIR_LETTER*، فرم‌های DABIR_LETTER و DABIR_SIGN)
+                    GovAccountingScript(db); //Safir: حسابداری بخش عمومی — نگاشت به کدینگ بخش عمومی و فصل بودجه (GOV_ACC_MAP) و اعتبارات مصوب (GOV_BUDGET)؛ مهاجرت ۱۲۲
                 }
 
                 //1405/03/05

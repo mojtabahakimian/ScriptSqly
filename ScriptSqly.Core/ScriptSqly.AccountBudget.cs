@@ -6,7 +6,7 @@ namespace ScriptSqly.Migrations
     {
         /// <summary>
         /// بودجه حساب‌ها و مقایسه با عملکرد در Safir (جدول ACC_BUDGET و فرم ACC_BUDGET).
-        /// متن زیر باید مو‌به‌مو با Server/Database/102-account-budget.sql در مخزن Safir یکی بماند.
+        /// متن زیر باید مو‌به‌مو با Server/Database/112-account-budget.sql در مخزن Safir یکی بماند.
         /// </summary>
         private static void AccountBudgetScript(SqlConnection db)
         {

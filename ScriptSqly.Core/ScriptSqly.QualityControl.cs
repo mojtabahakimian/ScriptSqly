@@ -6,7 +6,7 @@ namespace ScriptSqly.Migrations
     {
         /// <summary>
         /// کنترل کیفیت در Safir (جدول‌های QC_* و فرم‌های QC_INSPECT، QC_DECIDE و QC_SETUP).
-        /// متن زیر باید مو‌به‌مو با Server/Database/102-quality-control.sql در مخزن Safir یکی بماند.
+        /// متن زیر باید مو‌به‌مو با Server/Database/114-quality-control.sql در مخزن Safir یکی بماند.
         /// </summary>
         private static void QualityControlScript(SqlConnection db)
         {

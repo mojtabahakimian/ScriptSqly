@@ -3357,6 +3357,7 @@ WHERE NOT EXISTS (SELECT 1 FROM TCOD_Countries AS target WHERE target.[Code]=see
                     AccountBudgetScript(db); //Safir: بودجه حساب‌ها و مقایسه با عملکرد (ACC_BUDGET و فرمِ ACC_BUDGET)
                     QualityControlScript(db); //Safir: کنترل کیفیت — نمونه‌برداری، آزمون و قبول یا رد محموله و محصول (QC_* و فرم‌های QC_INSPECT، QC_DECIDE، QC_SETUP)
                     DistributionScript(db); //Safir: پخش مویرگی — ظروف امانی، سهمیه فروش و پیش‌ویزیتِ آفلاین (DIST_*، فرم‌های DIST_CONTAINER و DIST_QUOTA)
+                    BpmFormsScript(db); //Safir: فرم ساز و گردش کار (SAFIR_BPM_FORM، SAFIR_BPM_REQ، SAFIR_BPM_LOG و فرم BPM_DESIGN)
                 }
 
                 //1405/03/05

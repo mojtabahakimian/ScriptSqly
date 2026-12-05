@@ -3351,6 +3351,20 @@ WHERE NOT EXISTS (SELECT 1 FROM TCOD_Countries AS target WHERE target.[Code]=see
                     SpecialF1FormsScript(db); //Safir: فرم‌های SANAD_AMALKARD (صدور سند عملکرد) و WIN_ZCHRBI (پارامترهای خرید شیر)
                     MoadianApiModeScript(db); //Safir: حالت اتصال به سامانه مودیان (SAZMAN.MOADIAN_USE_V2: پیش فرض نسخه ۱، اختیاری نسخه ۲)
                     UserFavoritesScript(db); //Safir: «پرکاربردهای من» صفحه اصلی (SAFIR_USER_FAVORITE)
+                    LandedCostScript(db); //Safir: برگه هزینه خرید — تسهیم حمل، بیمه، گمرک و اصلاح بها روی بهای کالا (SAFIR_LANDED_COST*)
+                    AmvalRevaluationScript(db); //Safir: اموال — تجدید ارزیابی، کاهش ارزش و تغییر روش استهلاک (AMVAL_ADJ)
+                    Pay2HrScript(db); //Safir: منابع انسانی — جذب و استخدام، ارزیابی عملکرد و آموزش پرسنل (PAY2_HR_*، فرم PAY2_HR)
+                    AccountBudgetScript(db); //Safir: بودجه حساب‌ها و مقایسه با عملکرد (ACC_BUDGET و فرمِ ACC_BUDGET)
+                    QualityControlScript(db); //Safir: کنترل کیفیت — نمونه‌برداری، آزمون و قبول یا رد محموله و محصول (QC_* و فرم‌های QC_INSPECT، QC_DECIDE، QC_SETUP)
+                    DistributionScript(db); //Safir: پخش مویرگی — ظروف امانی، سهمیه فروش و پیش‌ویزیتِ آفلاین (DIST_*، فرم‌های DIST_CONTAINER و DIST_QUOTA)
+                    BpmFormsScript(db); //Safir: فرم ساز و گردش کار (SAFIR_BPM_FORM، SAFIR_BPM_REQ، SAFIR_BPM_LOG و فرم BPM_DESIGN)
+                    DabirScript(db); //Safir: دبیرخانه و مکاتبات اداری (SAFIR_LETTER*، فرم‌های DABIR_LETTER و DABIR_SIGN)
+                    GovAccountingScript(db); //Safir: حسابداری بخش عمومی — نگاشت به کدینگ بخش عمومی و فصل بودجه (GOV_ACC_MAP) و اعتبارات مصوب (GOV_BUDGET)؛ مهاجرت ۱۲۲
+                    DeedUnitScript(db); //Safir: بخش و شعبه‌ی سند حسابداری (SAFIR_DEED_UNIT؛ واحدها همان DEPART)
+                    ProductionPlanScript(db); //Safir: برنامه‌ریزی تولید (MRP) و ظرفیت خط — MRP_WORKCENTER، MRP_PLAN، MRP_PLAN_LINE و فرمِ PROD_PLAN
+                    MoadianMemoriesScript(db); //Safir: چند حافظه مالیاتی (MOADIAN_MEMORY و MOADIAN_MEMORY_DEPART؛ پیش فرض همان SAZMAN)
+                    ProjectContractsScript(db); //Safir: حسابداری پروژه و پیمانکاری (PRJ_CONTRACT، PRJ_STATEMENT، PRJ_CONFIG و فرم PRJ_CONTRACT)
+                    AccDimsScript(db); //Safir: بعد تحلیلی روی ردیف سند (۱۲۳) — پروژه، قرارداد، برچسب (SAFIR_ACC_DIM و SAFIR_DEED_DTL_DIM)
                 }
 
                 //1405/03/05

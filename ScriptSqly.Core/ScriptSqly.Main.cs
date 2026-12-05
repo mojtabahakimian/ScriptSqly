@@ -3365,6 +3365,7 @@ WHERE NOT EXISTS (SELECT 1 FROM TCOD_Countries AS target WHERE target.[Code]=see
                     MoadianMemoriesScript(db); //Safir: چند حافظه مالیاتی (MOADIAN_MEMORY و MOADIAN_MEMORY_DEPART؛ پیش فرض همان SAZMAN)
                     ProjectContractsScript(db); //Safir: حسابداری پروژه و پیمانکاری (PRJ_CONTRACT، PRJ_STATEMENT، PRJ_CONFIG و فرم PRJ_CONTRACT)
                     AccDimsScript(db); //Safir: بعد تحلیلی روی ردیف سند (۱۲۳) — پروژه، قرارداد، برچسب (SAFIR_ACC_DIM و SAFIR_DEED_DTL_DIM)
+                    AiReadOnlyRoleSyncScript(db); //Safir: مشاور ارشد (۱۲۵) — DENY ِ safir_ai_reader هم‌سان با فهرستِ ممنوعِ AiSqlGuard (همیشه آخر بماند)
                 }
 
                 //1405/03/05

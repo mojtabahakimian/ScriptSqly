@@ -3356,6 +3356,7 @@ WHERE NOT EXISTS (SELECT 1 FROM TCOD_Countries AS target WHERE target.[Code]=see
                     Pay2HrScript(db); //Safir: منابع انسانی — جذب و استخدام، ارزیابی عملکرد و آموزش پرسنل (PAY2_HR_*، فرم PAY2_HR)
                     AccountBudgetScript(db); //Safir: بودجه حساب‌ها و مقایسه با عملکرد (ACC_BUDGET و فرمِ ACC_BUDGET)
                     QualityControlScript(db); //Safir: کنترل کیفیت — نمونه‌برداری، آزمون و قبول یا رد محموله و محصول (QC_* و فرم‌های QC_INSPECT، QC_DECIDE، QC_SETUP)
+                    DistributionScript(db); //Safir: پخش مویرگی — ظروف امانی، سهمیه فروش و پیش‌ویزیتِ آفلاین (DIST_*، فرم‌های DIST_CONTAINER و DIST_QUOTA)
                 }
 
                 //1405/03/05

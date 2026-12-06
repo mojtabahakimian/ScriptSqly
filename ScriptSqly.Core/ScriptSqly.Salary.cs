@@ -1286,6 +1286,23 @@ IF NOT EXISTS(SELECT 1 FROM dbo.PAY2_CONFIG WHERE CFG_KEY=N'INS_TOTL_SUBJECT_PLU
                     Console.WriteLine($"PAY2 INS_TOTL_SUBJECT_PLUS_CHILD seed failed: {ex.Message}");
                 }
 
+                // نمایش بیمه و مالیات در چاپ حکم (DECREE_PRINT_INS_TAX)؛ 0 همان رفتار قبلی است.
+                // عمداً جدا از بلوک تراکنشیِ پایین (همان درسِ INS_TOTL_SUBJECT_PLUS_CHILD). تکرارش بی‌خطر است.
+                // مو‌به‌مو یکی با Server/Database/pay2_decree_print_ins_tax_option.sql
+                try
+                {
+                    ExecuteMigration(db, @"
+IF NOT EXISTS(SELECT 1 FROM dbo.PAY2_CONFIG WHERE CFG_KEY=N'DECREE_PRINT_INS_TAX')
+ INSERT dbo.PAY2_CONFIG(CFG_KEY,CFG_VALUE,CFG_OPTIONS,CFG_DEFAULT,CFG_SECTION,LABEL_FA,DESC_FA,OPT_LABELS,DATA_TYPE,ACCESS_LEVEL)
+ VALUES(N'DECREE_PRINT_INS_TAX',N'0',N'0|1|2|3',N'0',N'چاپ',N'بیمه و مالیات در چاپ حکم',
+        N'ستون‌های «بیمه» و «مالیات» جدول‌های چاپ حکم. اقلام معاف مثل اضافه‌کاری و راندمان را می‌شود بی «معاف» چاپ کرد یا اصلا در حکم نیاورد. حقوق پایه و پایه سنوات همیشه چاپ می‌شوند. فقط چاپ حکم عوض می‌شود؛ محاسبه حقوق، فیش و لیست بیمه دست نمی‌خورند.',
+        N'همه اقلام با مشمول و معاف (پیش‌فرض)|فقط «مشمول» نوشته شود|بدون ستون بیمه و مالیات|فقط اقلام مشمول بیمه یا مالیات',N'INT',2);");
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"PAY2 DECREE_PRINT_INS_TAX seed failed: {ex.Message}");
+                }
+
                 // پیوند دوره‌ی حقوق به سندِ حسابداری با DEED_HED.base (ثابت) به‌جای N_S. WPF در
                 // بازشماره‌گذاریِ اسناد N_S را عوض می‌کند و PAY2_PERIOD جزو فرزندهای cascadeش نیست؛
                 // «لغو صدور» سندِ حقوق را پاک نمی‌کرد و بازصدور سندِ دوم می‌ساخت. عمداً جدا از بلوک

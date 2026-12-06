@@ -3367,6 +3367,7 @@ WHERE NOT EXISTS (SELECT 1 FROM TCOD_Countries AS target WHERE target.[Code]=see
                     AccDimsScript(db); //Safir: بعد تحلیلی روی ردیف سند (۱۲۳) — پروژه، قرارداد، برچسب (SAFIR_ACC_DIM و SAFIR_DEED_DTL_DIM)
                     TaskPlanScript(db); //Safir: برنامه کار در کارتابل (۱۲۶) — مهلت، چک لیست، برچسب، تاییدکننده و کار تکرارشونده (SAFIR_TASK_PLAN، SAFIR_TASK_CHECK، SAFIR_TASK_RECUR)
                     MeetingsScript(db); //Safir: صورتجلسه (۱۲۷) — جلسه، حاضران و امضا، مصوبات متصل به کارتابل (SAFIR_MEETING* و فرم MEETING)
+                    DabirCrmSessionsScript(db); //Safir: (۱۲۸) نامه متصل به پرونده CRM، پاراف، پیوست پرونده CRM، نشست های ورود وب
                     AiReadOnlyRoleSyncScript(db); //Safir: مشاور ارشد (۱۲۵) — DENY ِ safir_ai_reader هم‌سان با فهرستِ ممنوعِ AiSqlGuard (همیشه آخر بماند)
                 }
 

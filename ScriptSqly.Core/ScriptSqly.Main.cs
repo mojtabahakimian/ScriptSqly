@@ -3369,6 +3369,7 @@ WHERE NOT EXISTS (SELECT 1 FROM TCOD_Countries AS target WHERE target.[Code]=see
                     MeetingsScript(db); //Safir: صورتجلسه (۱۲۷) — جلسه، حاضران و امضا، مصوبات متصل به کارتابل (SAFIR_MEETING* و فرم MEETING)
                     DabirCrmSessionsScript(db); //Safir: (۱۲۸) نامه متصل به پرونده CRM، پاراف، پیوست پرونده CRM، نشست های ورود وب
                     ControlGatesScript(db); //Safir: گلوگاه های کنترلی (۱۲۹) — وضعیت درخواست، تایید و پرداخت وام کارکنان (PAY2_LOAN.GATE_*) و فرم های LOAN_OK و LOAN_OK_CEO
+                    PortalCustDefaultsScript(db); //Safir: پرتال مشتری (۱۳۰) — انبار و کلیدواژه اعلامیه هر مشتری (SAFIR_PORTAL_CUST.ANBAR، PRICE_KEY)
                     AiReadOnlyRoleSyncScript(db); //Safir: مشاور ارشد (۱۲۵) — DENY ِ safir_ai_reader هم‌سان با فهرستِ ممنوعِ AiSqlGuard (همیشه آخر بماند)
                 }
 

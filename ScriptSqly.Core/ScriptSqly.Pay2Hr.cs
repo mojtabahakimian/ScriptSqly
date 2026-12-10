@@ -1,3 +1,4 @@
+using Dapper;
 using Microsoft.Data.SqlClient;
 
 namespace ScriptSqly.Migrations
@@ -10,6 +11,10 @@ namespace ScriptSqly.Migrations
         /// </summary>
         private static void Pay2HrScript(SqlConnection db)
         {
+            // بدون جدول‌های حقوق، درجِ شاخص‌های پیش‌فرض با خطای 208 کلِ ارتقا را متوقف می‌کند (شرطِ OBJECT_ID داخلِ همان
+            // دسته جلوی کامپایل را نمی‌گیرد).
+            if (db.ExecuteScalar<int>("SELECT CASE WHEN OBJECT_ID(N'dbo.PAY2_EMPLOYEE', N'U') IS NULL OR OBJECT_ID(N'dbo.PAY2_WORKSHOP', N'U') IS NULL THEN 0 ELSE 1 END") == 0)
+                return;
             ExecuteBatches(db, Pay2HrSql);
         }
 

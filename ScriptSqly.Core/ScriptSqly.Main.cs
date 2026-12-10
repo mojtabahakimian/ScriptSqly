@@ -88,6 +88,12 @@ namespace ScriptSqly.Migrations
                         try { ExecuteMigration(db, $@"IF COL_LENGTH('dbo.{ARZKIND2_TABLE}', 'ARZKIND2') IS NULL ALTER TABLE [dbo].[{ARZKIND2_TABLE}] ADD [ARZKIND2] [bigint] NULL"); } catch { }
                     }
 
+                    //مرکز هزینهٔ سطرهای خزانه ; همین اول بررسی میشود تا خطای اسکریپت‌های اختیاری بعدی جلوی ساختش را نگیرد
+                    foreach (var MHAZ_TABLE in new[] { "PGET_LST", "TR_PGET_LST" })
+                    {
+                        try { ExecuteMigration(db, $@"IF COL_LENGTH('dbo.{MHAZ_TABLE}', 'MHAZ_NO') IS NULL ALTER TABLE [dbo].[{MHAZ_TABLE}] ADD [MHAZ_NO] [int] NULL"); } catch { }
+                    }
+
                     //ویوهای «SELECT جدول.*» (مثل pish_view) ستون‌هایی را که بعد از ساختشان به جدول اضافه شده نمی‌شناسند؛
                     //در DENAF_YAZD1405 فرم پیش‌فاکتور با «Invalid column name CRT/UID» باز نمی‌شد. نوسازی متادیتا بی‌خطر و تکرارپذیر است
                     foreach (var STAR_VIEW in new[] { "pish_view" })

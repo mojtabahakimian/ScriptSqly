@@ -55,7 +55,7 @@ GO
 IF COL_LENGTH('dbo.TAGCOD', 'tartib') IS NOT NULL
 BEGIN
     -- ورود است: در یک روز پیش از خروج‌ها، هم‌رتبه‌ی «حواله ورود» (۹)
-    UPDATE dbo.TAGCOD SET tartib = 9 WHERE CODE IN (32, 33) AND tartib IS NULL;
+    EXEC(N'UPDATE dbo.TAGCOD SET tartib = 9 WHERE CODE IN (32, 33) AND tartib IS NULL;');
 END
 GO
 

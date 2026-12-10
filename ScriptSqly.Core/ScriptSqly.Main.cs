@@ -2014,6 +2014,35 @@ BEGIN
 		WHERE HES = @VisitorID AND PORID IS NOT NULL
 		ORDER BY CRT DESC, IDD DESC;
 
+	-- کاربرِ ویزیتور الگوی پیش‌فرض ندارد (یا ویزیتور اصلاً کاربر نیست): الگوی تعریف‌شده برای خودِ او.
+	-- فقط وقتی او ویزیتورِ مسیرِ همین مشتری است؛ کاربرِ ثبت‌کننده‌ی بی‌الگوی پیش‌فرض با این کار پورسانت نمی‌گیرد.
+	-- اول الگوی گروهِ همان مشتری، بعد الگوی «بدون گروه (همه)»، بعد تازه‌ترین. الگویی که تاریخش بعد از
+	-- فاکتور (TAG 13 / 25؛ نبود، همین برگه) است کنار می‌ماند؛ الگوی بی‌کالا هم همین‌طور.
+	IF @PORID IS NULL AND @NoPattern = 0
+		SELECT TOP (1) @PORID = p.PORID
+		FROM dbo.HEAD_LST h
+			JOIN dbo.VISITORS_PORSANT p
+				ON p.HES = @VisitorID
+			LEFT JOIN dbo.CUST_HESAB c
+				ON c.hes = h.CUST_NO
+		WHERE h.NUMBER = @NUMBER
+			  AND h.TAG = @TAG
+			  AND ISNULL(p.VDATE, 0) <= ISNULL((SELECT TOP (1) f.DATE_N FROM dbo.HEAD_LST f WHERE f.NUMBER = @NUMBER
+					AND f.TAG = CASE WHEN @TAG = 2 THEN 13 WHEN @TAG = 24 THEN 25 ELSE @TAG END), h.DATE_N)
+			  AND (ISNULL(p.CUST_COD, 0) = 0 OR p.CUST_COD = c.CUST_COD)
+			  AND EXISTS (SELECT 1 FROM dbo.VISITORS_PORSANT_KALA k WHERE k.PORID = p.PORID)
+			  -- همان ویزیتوری که «روش ۱» انتخاب می‌کند: مسیرِ حسابِ مشتری، و فقط اگر نبود عضویت در مسیرها. عضویتِ
+			  -- به‌جامانده از ویزیتورِ قبلی (مشتریِ جابه‌جاشده) کافی نیست.
+			  AND @VisitorID = COALESCE(
+					(SELECT TOP (1) vr.HES FROM dbo.CUST_HESAB rc JOIN dbo.Visit_route vr ON vr.ROUTE_NAME = rc.ROUTE_NAME
+					 WHERE rc.hes = h.CUST_NO AND ISNULL(vr.HES, N'') <> N''
+					 ORDER BY CASE WHEN ISNULL(vr.RACTIVE, 0) = 1 THEN 0 ELSE 1 END),
+					(SELECT TOP (1) vr.HES FROM dbo.Visit_route_dtl d JOIN dbo.Visit_route vr ON vr.ROUTE_NAME = d.ROUTE_NAME
+					 WHERE d.COUST_NO = h.CUST_NO AND ISNULL(vr.HES, N'') <> N''
+					 ORDER BY CASE WHEN ISNULL(d.RACTIVE, 0) = 1 THEN 0 ELSE 1 END,
+							  CASE WHEN ISNULL(vr.RACTIVE, 0) = 1 THEN 0 ELSE 1 END, d.IDR DESC))
+		ORDER BY CASE WHEN ISNULL(p.CUST_COD, 0) <> 0 THEN 0 ELSE 1 END, p.VDATE DESC, p.PORID DESC;
+
 	IF @PORID IS NULL AND @NoPattern = 0
 	BEGIN
 		-- شناسایی خودکار یک کاربرِ بدون الگوی پیش‌فرض، الزام به پورسانت نیست.
@@ -2034,7 +2063,8 @@ BEGIN
 		SET LOG = ISNULL(@LOG, N'خطا: الگوی پیش فرض پورسانت برای حساب ویزیتور یافت نشد')
 		WHERE NUMBER = @NUMBER AND TAG = @TAG AND CUST_NO = @VisitorID;
 
-		IF @@ROWCOUNT = 0
+		-- حسابِ داده‌شده‌ی بی‌الگو (سفارشِ ویزیتور) سطرِ صفر نمی‌سازد؛ «روش ۴» آن را ویزیتورِ مشتری می‌گرفت
+		IF @@ROWCOUNT = 0 AND @AutoDetected = 1
 		BEGIN
 			INSERT INTO dbo.VISITOR_DTL
 			(
@@ -2049,7 +2079,7 @@ BEGIN
 				LOG
 			)
 			VALUES
-			(@NUMBER, @TAG, @VisitorID, 0, 0, NULL, 0, ISNULL(@IdentificationMethod, N'نامشخص'), ISNULL(@LOG, N'خطا: الگوی پیش فرض پورسانت برای حساب ویزیتور یافت نشد'));
+			(@NUMBER, @TAG, @VisitorID, 0, 0, NULL, 0, @TOZIH_SAFE, ISNULL(@LOG, N'خطا: الگوی پیش فرض پورسانت برای حساب ویزیتور یافت نشد'));
 		END;
 
 		RETURN;

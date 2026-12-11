@@ -1,0 +1,664 @@
+using Microsoft.Data.SqlClient;
+
+namespace ScriptSqly.Migrations
+{
+    public static partial class ScriptSqly
+    {
+        /// <summary>
+        /// امور سهام Safir (۱۳۳): دفتر ثبت سهام رویدادمحور (SAFIR_SHR_*)، تابع SAFIR_SHR_HOLDINGS، نرخ های قانونی و نه فرم SHR_* در TFORMS/SAL_CHEK.
+        /// متن زیر باید مو‌به‌مو با Server/Database/133-shares.sql در مخزن Safir یکی بماند. idempotent است.
+        /// </summary>
+        private static void SharesScript(SqlConnection db)
+        {
+            ExecuteBatches(db, SharesSql);
+        }
+
+        private const string SharesSql = @"/* ═══════════════════════════════════════════════════════════════════
+   امور سهام مستر کارکت (/shares، Server/Shares/ShareService).
+
+   دفتر ثبت سهام رویدادمحور است: هر تغییر مالکیت یا مبلغ پرداخت شده یک رویداد (ACTION) با
+   ردیف های علامت دار (ACTION_LINE) است و مانده هر سهامدار در هر تاریخ جمع ردیف های رویدادهای
+   نهایی تا همان تاریخ است (تابع SAFIR_SHR_HOLDINGS). رویداد نهایی هرگز حذف یا اصلاح نمی شود؛
+   اصلاح با رویداد برگشت (KIND = 12، REVERSES_ID) انجام می شود.
+
+   SAFIR_SHR_CONFIG      — تنظیمات کلید و مقدار: نوع شرکت، تایید دو مرحله ای، حساب های سند.
+   SAFIR_SHR_RULE        — نرخ ها و مهلت های قانونی با تاریخ اعتبار و مستند قانونی.
+   SAFIR_SHR_CLASS       — نوع سهم (عادی، ممتاز، بی نام) با ارزش اسمی و حق رای.
+   SAFIR_SHR_HOLDER      — سهامدار حقیقی، حقوقی یا خود شرکت (سهام خزانه)؛ کد ملی یکتا؛
+                           FLOAT_CODE پیوند به تفصیلی شناور (SAFIR_FLOAT_TAF) برای سندها.
+   SAFIR_SHR_IBAN / REP / UBO — شباها، نماینده/وکیل/ولی، مالکان ذی نفع شخص حقوقی.
+   SAFIR_SHR_ACTION(_LINE) — رویدادهای دفتر سهام. وضعیت: ۰ پیش نویس، ۱ منتظر تایید، ۲ نهایی.
+   SAFIR_SHR_LOCK        — توقیف، رهن، وثیقه مدیر، نکول، فوت؛ HOLD_DIV سود را نگه می دارد.
+   SAFIR_SHR_CERT        — برگه سهم و گواهینامه موقت با شماره سریال.
+   SAFIR_SHR_CASE / RIGHT — افزایش، کاهش، تجزیه و تجمیع سرمایه و حق تقدم و پذیره نویسی.
+   SAFIR_SHR_CALL(_LINE) — مطالبه مبلغ پرداخت نشده سهام (ماده ۳۵ ل.ا.ق.ت).
+   SAFIR_SHR_DIV(_LINE) / PAY / PAY_BATCH — سود مصوب، سهم هر سهامدار، پرداخت و فایل بانکی.
+   SAFIR_SHR_GM / GM_ATTEND / GM_ITEM / GM_VOTE — مجامع، حاضران، دستور جلسه، رای و رای تجمعی.
+   SAFIR_SHR_BOARD       — هیئت مدیره، مدیرعامل و بازرسان با دوره تصدی و سهام وثیقه.
+   SAFIR_SHR_DOC / LOG   — پیوست ها و سابقه همه نوشتن ها.
+
+   نه فرم در TFORMS/SAL_CHEK (SHR_HOLDER، SHR_ACTION، SHR_APPROVE، SHR_CERT، SHR_CAPITAL،
+   SHR_DIV، SHR_GM، SHR_REPORT، SHR_SETUP). مجوز اولیه از فرم «تعیین سطح دسترسی»
+   (F_USER_PERMITION FORMS) کپی می شود و ردیف موجود SAL_CHEK هرگز دوباره نوشته نمی شود.
+
+   نرم افزار ویندوزی این جدول ها را نمی خواند. idempotent است.
+   ═══════════════════════════════════════════════════════════════════ */
+
+SET ANSI_NULLS ON;
+GO
+SET QUOTED_IDENTIFIER ON;
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_SHR_CONFIG', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_SHR_CONFIG (
+    CFG_KEY    NVARCHAR(50)  NOT NULL CONSTRAINT PK_SAFIR_SHR_CONFIG PRIMARY KEY,
+    CFG_VALUE  NVARCHAR(400) NULL
+);
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_SHR_RULE', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_SHR_RULE (
+    ID          INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_SHR_RULE PRIMARY KEY,
+    RULE_KEY    NVARCHAR(40)   NOT NULL,
+    VALID_FROM  BIGINT         NOT NULL,
+    RULE_VALUE  DECIMAL(19,6)  NOT NULL,
+    LEGAL_REF   NVARCHAR(200)  NULL,
+    NOTE        NVARCHAR(400)  NULL,
+    CONSTRAINT UQ_SAFIR_SHR_RULE UNIQUE (RULE_KEY, VALID_FROM)
+);
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_SHR_CLASS', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_SHR_CLASS (
+    ID               INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_SHR_CLASS PRIMARY KEY,
+    NAME             NVARCHAR(100) NOT NULL,
+    KIND             TINYINT       NOT NULL CONSTRAINT DF_SAFIR_SHR_CLASS_KIND DEFAULT (1),
+    NOMINAL          DECIMAL(19,0) NOT NULL,
+    VOTES_PER_SHARE  DECIMAL(9,4)  NOT NULL CONSTRAINT DF_SAFIR_SHR_CLASS_VOTES DEFAULT (1),
+    PRIVILEGE        NVARCHAR(400) NULL,
+    ACTIVE           BIT           NOT NULL CONSTRAINT DF_SAFIR_SHR_CLASS_ACTIVE DEFAULT (1)
+);
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_SHR_HOLDER', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_SHR_HOLDER (
+    ID             INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_SHR_HOLDER PRIMARY KEY,
+    KIND           TINYINT        NOT NULL,
+    FIRST_NAME     NVARCHAR(100)  NULL,
+    LAST_NAME      NVARCHAR(200)  NOT NULL,
+    FATHER         NVARCHAR(100)  NULL,
+    ID_NO          NVARCHAR(20)   NULL,
+    BIRTH          BIGINT         NULL,
+    NATIONAL_CODE  NVARCHAR(11)   NULL,
+    NATIONALITY    NVARCHAR(50)   NULL,
+    FOREIGN_ID     NVARCHAR(30)   NULL,
+    REG_NO         NVARCHAR(30)   NULL,
+    SEJAM          NVARCHAR(30)   NULL,
+    BOURSE_CODE    NVARCHAR(30)   NULL,
+    MOBILE         NVARCHAR(20)   NULL,
+    EMAIL          NVARCHAR(120)  NULL,
+    POSTAL         NVARCHAR(10)   NULL,
+    ADDRESS        NVARCHAR(400)  NULL,
+    FLOAT_CODE     INT            NULL,
+    STATUS         TINYINT        NOT NULL CONSTRAINT DF_SAFIR_SHR_HOLDER_STATUS DEFAULT (1),
+    DEATH_DATE     BIGINT         NULL,
+    NOTE           NVARCHAR(1000) NULL,
+    CRT            DATETIME       NOT NULL CONSTRAINT DF_SAFIR_SHR_HOLDER_CRT DEFAULT (GETDATE()),
+    CRT_USER       INT            NULL,
+    UPD            DATETIME       NULL,
+    UPD_USER       INT            NULL
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_SAFIR_SHR_HOLDER_NC' AND object_id = OBJECT_ID(N'dbo.SAFIR_SHR_HOLDER'))
+    CREATE UNIQUE INDEX UX_SAFIR_SHR_HOLDER_NC ON dbo.SAFIR_SHR_HOLDER (NATIONAL_CODE) WHERE NATIONAL_CODE IS NOT NULL;
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_SHR_IBAN', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_SHR_IBAN (
+    ID          INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_SHR_IBAN PRIMARY KEY,
+    HOLDER_ID   INT           NOT NULL CONSTRAINT FK_SAFIR_SHR_IBAN_HOLDER REFERENCES dbo.SAFIR_SHR_HOLDER (ID),
+    IBAN        VARCHAR(26)   NOT NULL,
+    BANK        NVARCHAR(100) NULL,
+    OWNER_NAME  NVARCHAR(200) NULL,
+    IS_DEFAULT  BIT           NOT NULL CONSTRAINT DF_SAFIR_SHR_IBAN_DEF DEFAULT (0),
+    CRT         DATETIME      NOT NULL CONSTRAINT DF_SAFIR_SHR_IBAN_CRT DEFAULT (GETDATE())
+);
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_SHR_REP', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_SHR_REP (
+    ID             INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_SHR_REP PRIMARY KEY,
+    HOLDER_ID      INT           NOT NULL CONSTRAINT FK_SAFIR_SHR_REP_HOLDER REFERENCES dbo.SAFIR_SHR_HOLDER (ID),
+    KIND           TINYINT       NOT NULL,
+    NAME           NVARCHAR(200) NOT NULL,
+    NATIONAL_CODE  NVARCHAR(11)  NULL,
+    DOC_NO         NVARCHAR(60)  NULL,
+    FROM_DATE      BIGINT        NULL,
+    TO_DATE        BIGINT        NULL,
+    NOTE           NVARCHAR(400) NULL
+);
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_SHR_UBO', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_SHR_UBO (
+    ID             INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_SHR_UBO PRIMARY KEY,
+    HOLDER_ID      INT           NOT NULL CONSTRAINT FK_SAFIR_SHR_UBO_HOLDER REFERENCES dbo.SAFIR_SHR_HOLDER (ID),
+    NAME           NVARCHAR(200) NOT NULL,
+    NATIONAL_CODE  NVARCHAR(11)  NULL,
+    PCT            DECIMAL(9,4)  NULL,
+    CONTROL_KIND   NVARCHAR(100) NULL,
+    FROM_DATE      BIGINT        NULL,
+    NOTE           NVARCHAR(400) NULL
+);
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_SHR_GM', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_SHR_GM (
+    ID              INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_SHR_GM PRIMARY KEY,
+    KIND            TINYINT        NOT NULL,
+    ROUND_NO        TINYINT        NOT NULL CONSTRAINT DF_SAFIR_SHR_GM_ROUND DEFAULT (1),
+    GM_DATE         BIGINT         NOT NULL,
+    GM_TIME         INT            NULL,
+    PLACE           NVARCHAR(300)  NULL,
+    NOTICE_DATE     BIGINT         NULL,
+    NOTICE_REF      NVARCHAR(200)  NULL,
+    RECORD_DATE     BIGINT         NOT NULL,
+    FISCAL_YEAR     INT            NULL,
+    CHAIR           NVARCHAR(200)  NULL,
+    OBSERVER1       NVARCHAR(200)  NULL,
+    OBSERVER2       NVARCHAR(200)  NULL,
+    SECRETARY       NVARCHAR(200)  NULL,
+    STATUS          TINYINT        NOT NULL CONSTRAINT DF_SAFIR_SHR_GM_STATUS DEFAULT (0),
+    TOTAL_VOTES     BIGINT         NULL,
+    PRESENT_VOTES   BIGINT         NULL,
+    REG_REF         NVARCHAR(200)  NULL,
+    REG_DATE        BIGINT         NULL,
+    CONTENT_HASH    CHAR(64)       NULL,
+    NOTE            NVARCHAR(2000) NULL,
+    CRT             DATETIME       NOT NULL CONSTRAINT DF_SAFIR_SHR_GM_CRT DEFAULT (GETDATE()),
+    CRT_USER        INT            NULL,
+    FINAL_AT        DATETIME       NULL,
+    FINAL_USER      INT            NULL
+);
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_SHR_CASE', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_SHR_CASE (
+    ID              INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_SHR_CASE PRIMARY KEY,
+    KIND            TINYINT        NOT NULL,
+    METHOD          TINYINT        NOT NULL,
+    TITLE           NVARCHAR(300)  NOT NULL,
+    GM_ID           INT            NULL CONSTRAINT FK_SAFIR_SHR_CASE_GM REFERENCES dbo.SAFIR_SHR_GM (ID),
+    APPROVE_DATE    BIGINT         NULL,
+    CLASS_ID        INT            NOT NULL CONSTRAINT FK_SAFIR_SHR_CASE_CLASS REFERENCES dbo.SAFIR_SHR_CLASS (ID),
+    OLD_SHARES      BIGINT         NOT NULL CONSTRAINT DF_SAFIR_SHR_CASE_OLD DEFAULT (0),
+    NEW_SHARES      BIGINT         NOT NULL CONSTRAINT DF_SAFIR_SHR_CASE_NEW DEFAULT (0),
+    NOMINAL         DECIMAL(19,0)  NOT NULL,
+    NEW_NOMINAL     DECIMAL(19,0)  NULL,
+    PREMIUM         DECIMAL(19,0)  NOT NULL CONSTRAINT DF_SAFIR_SHR_CASE_PREM DEFAULT (0),
+    PAY_PCT         DECIMAL(9,4)   NOT NULL CONSTRAINT DF_SAFIR_SHR_CASE_PAYPCT DEFAULT (100),
+    RECORD_DATE     BIGINT         NULL,
+    RIGHTS_FROM     BIGINT         NULL,
+    RIGHTS_TO       BIGINT         NULL,
+    NOTICE_REF      NVARCHAR(200)  NULL,
+    SOURCE_HES      NVARCHAR(40)   NULL,
+    REG_REF         NVARCHAR(200)  NULL,
+    REG_DATE        BIGINT         NULL,
+    STATUS          TINYINT        NOT NULL CONSTRAINT DF_SAFIR_SHR_CASE_STATUS DEFAULT (0),
+    ACTION_ID       INT            NULL,
+    DEED_BASE       INT            NULL,
+    REG_DEED_BASE   INT            NULL,
+    STAMP_DEED_BASE INT            NULL,
+    NOTE            NVARCHAR(2000) NULL,
+    CRT             DATETIME       NOT NULL CONSTRAINT DF_SAFIR_SHR_CASE_CRT DEFAULT (GETDATE()),
+    CRT_USER        INT            NULL
+);
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_SHR_CALL', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_SHR_CALL (
+    ID          INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_SHR_CALL PRIMARY KEY,
+    TITLE       NVARCHAR(300)  NOT NULL,
+    CLASS_ID    INT            NOT NULL CONSTRAINT FK_SAFIR_SHR_CALL_CLASS REFERENCES dbo.SAFIR_SHR_CLASS (ID),
+    CALL_DATE   BIGINT         NOT NULL,
+    DUE_DATE    BIGINT         NOT NULL,
+    PER_SHARE   DECIMAL(19,2)  NOT NULL,
+    NOTICE_REF  NVARCHAR(200)  NULL,
+    STATUS      TINYINT        NOT NULL CONSTRAINT DF_SAFIR_SHR_CALL_STATUS DEFAULT (0),
+    NOTE        NVARCHAR(1000) NULL,
+    CRT         DATETIME       NOT NULL CONSTRAINT DF_SAFIR_SHR_CALL_CRT DEFAULT (GETDATE()),
+    CRT_USER    INT            NULL
+);
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_SHR_ACTION', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_SHR_ACTION (
+    ID             INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_SHR_ACTION PRIMARY KEY,
+    REG_NO         INT            NULL,
+    KIND           TINYINT        NOT NULL,
+    EFF_DATE       BIGINT         NOT NULL,
+    STATUS         TINYINT        NOT NULL CONSTRAINT DF_SAFIR_SHR_ACTION_STATUS DEFAULT (0),
+    BASIS          NVARCHAR(300)  NULL,
+    BASIS_NO       NVARCHAR(60)   NULL,
+    BASIS_DATE     BIGINT         NULL,
+    GM_ID          INT            NULL CONSTRAINT FK_SAFIR_SHR_ACTION_GM REFERENCES dbo.SAFIR_SHR_GM (ID),
+    CASE_ID        INT            NULL CONSTRAINT FK_SAFIR_SHR_ACTION_CASE REFERENCES dbo.SAFIR_SHR_CASE (ID),
+    CALL_ID        INT            NULL CONSTRAINT FK_SAFIR_SHR_ACTION_CALL REFERENCES dbo.SAFIR_SHR_CALL (ID),
+    PRICE_TOTAL    DECIMAL(19,0)  NULL,
+    INTEREST       DECIMAL(19,0)  NULL,
+    BANK_HES       NVARCHAR(40)   NULL,
+    TAX_AMOUNT     DECIMAL(19,0)  NULL,
+    TAX_REF        NVARCHAR(60)   NULL,
+    TAX_DATE       BIGINT         NULL,
+    DEED_BASE      INT            NULL,
+    REVERSES_ID    INT            NULL,
+    REVERSED_BY    INT            NULL,
+    NOTE           NVARCHAR(1000) NULL,
+    CONTENT_HASH   CHAR(64)       NULL,
+    CRT            DATETIME       NOT NULL CONSTRAINT DF_SAFIR_SHR_ACTION_CRT DEFAULT (GETDATE()),
+    CRT_USER       INT            NULL,
+    CRT_NAME       NVARCHAR(50)   NULL,
+    SUBMIT_AT      DATETIME       NULL,
+    APPROVED_AT    DATETIME       NULL,
+    APPROVED_BY    INT            NULL,
+    APPROVED_NAME  NVARCHAR(50)   NULL,
+    REJECT_NOTE    NVARCHAR(400)  NULL
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_SAFIR_SHR_ACTION_REG' AND object_id = OBJECT_ID(N'dbo.SAFIR_SHR_ACTION'))
+    CREATE UNIQUE INDEX UX_SAFIR_SHR_ACTION_REG ON dbo.SAFIR_SHR_ACTION (REG_NO) WHERE REG_NO IS NOT NULL;
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_SHR_ACTION_LINE', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_SHR_ACTION_LINE (
+    ID         INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_SHR_ACTION_LINE PRIMARY KEY,
+    ACTION_ID  INT           NOT NULL CONSTRAINT FK_SAFIR_SHR_LINE_ACTION REFERENCES dbo.SAFIR_SHR_ACTION (ID),
+    HOLDER_ID  INT           NOT NULL CONSTRAINT FK_SAFIR_SHR_LINE_HOLDER REFERENCES dbo.SAFIR_SHR_HOLDER (ID),
+    CLASS_ID   INT           NOT NULL CONSTRAINT FK_SAFIR_SHR_LINE_CLASS REFERENCES dbo.SAFIR_SHR_CLASS (ID),
+    QTY        BIGINT        NOT NULL,
+    PAID       DECIMAL(19,0) NOT NULL CONSTRAINT DF_SAFIR_SHR_LINE_PAID DEFAULT (0),
+    PRICE      DECIMAL(19,0) NULL,
+    NOTE       NVARCHAR(300) NULL
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_SAFIR_SHR_LINE_HOLDER' AND object_id = OBJECT_ID(N'dbo.SAFIR_SHR_ACTION_LINE'))
+    CREATE INDEX IX_SAFIR_SHR_LINE_HOLDER ON dbo.SAFIR_SHR_ACTION_LINE (HOLDER_ID, CLASS_ID) INCLUDE (ACTION_ID, QTY, PAID);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_SAFIR_SHR_LINE_ACTION' AND object_id = OBJECT_ID(N'dbo.SAFIR_SHR_ACTION_LINE'))
+    CREATE INDEX IX_SAFIR_SHR_LINE_ACTION ON dbo.SAFIR_SHR_ACTION_LINE (ACTION_ID);
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_SHR_LOCK', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_SHR_LOCK (
+    ID           INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_SHR_LOCK PRIMARY KEY,
+    HOLDER_ID    INT           NOT NULL CONSTRAINT FK_SAFIR_SHR_LOCK_HOLDER REFERENCES dbo.SAFIR_SHR_HOLDER (ID),
+    CLASS_ID     INT           NOT NULL CONSTRAINT FK_SAFIR_SHR_LOCK_CLASS REFERENCES dbo.SAFIR_SHR_CLASS (ID),
+    QTY          BIGINT        NOT NULL,
+    KIND         TINYINT       NOT NULL,
+    HOLD_DIV     BIT           NOT NULL CONSTRAINT DF_SAFIR_SHR_LOCK_HOLD DEFAULT (0),
+    FROM_DATE    BIGINT        NOT NULL,
+    TO_DATE      BIGINT        NULL,
+    REF_NO       NVARCHAR(60)  NULL,
+    REF_DATE     BIGINT        NULL,
+    AUTHORITY    NVARCHAR(200) NULL,
+    NOTE         NVARCHAR(400) NULL,
+    CRT          DATETIME      NOT NULL CONSTRAINT DF_SAFIR_SHR_LOCK_CRT DEFAULT (GETDATE()),
+    CRT_USER     INT           NULL,
+    RELEASED_AT  DATETIME      NULL,
+    RELEASED_BY  INT           NULL
+);
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_SHR_CERT', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_SHR_CERT (
+    ID             INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_SHR_CERT PRIMARY KEY,
+    CERT_NO        INT           NOT NULL CONSTRAINT UQ_SAFIR_SHR_CERT_NO UNIQUE,
+    KIND           TINYINT       NOT NULL CONSTRAINT DF_SAFIR_SHR_CERT_KIND DEFAULT (2),
+    HOLDER_ID      INT           NOT NULL CONSTRAINT FK_SAFIR_SHR_CERT_HOLDER REFERENCES dbo.SAFIR_SHR_HOLDER (ID),
+    CLASS_ID       INT           NOT NULL CONSTRAINT FK_SAFIR_SHR_CERT_CLASS REFERENCES dbo.SAFIR_SHR_CLASS (ID),
+    QTY            BIGINT        NOT NULL,
+    SERIAL_FROM    BIGINT        NULL,
+    SERIAL_TO      BIGINT        NULL,
+    PAID           DECIMAL(19,0) NULL,
+    ISSUE_DATE     BIGINT        NOT NULL,
+    STATUS         TINYINT       NOT NULL CONSTRAINT DF_SAFIR_SHR_CERT_STATUS DEFAULT (1),
+    CANCEL_DATE    BIGINT        NULL,
+    CANCEL_REASON  NVARCHAR(300) NULL,
+    PRINTED        INT           NOT NULL CONSTRAINT DF_SAFIR_SHR_CERT_PRINTED DEFAULT (0),
+    NOTE           NVARCHAR(400) NULL,
+    CRT            DATETIME      NOT NULL CONSTRAINT DF_SAFIR_SHR_CERT_CRT DEFAULT (GETDATE()),
+    CRT_USER       INT           NULL
+);
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_SHR_RIGHT', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_SHR_RIGHT (
+    ID          INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_SHR_RIGHT PRIMARY KEY,
+    CASE_ID     INT           NOT NULL CONSTRAINT FK_SAFIR_SHR_RIGHT_CASE REFERENCES dbo.SAFIR_SHR_CASE (ID),
+    HOLDER_ID   INT           NOT NULL CONSTRAINT FK_SAFIR_SHR_RIGHT_HOLDER REFERENCES dbo.SAFIR_SHR_HOLDER (ID),
+    BASE_QTY    BIGINT        NOT NULL CONSTRAINT DF_SAFIR_SHR_RIGHT_BASE DEFAULT (0),
+    ALLOC       BIGINT        NOT NULL CONSTRAINT DF_SAFIR_SHR_RIGHT_ALLOC DEFAULT (0),
+    RECV        BIGINT        NOT NULL CONSTRAINT DF_SAFIR_SHR_RIGHT_RECV DEFAULT (0),
+    SENT        BIGINT        NOT NULL CONSTRAINT DF_SAFIR_SHR_RIGHT_SENT DEFAULT (0),
+    SUBSCRIBED  BIGINT        NOT NULL CONSTRAINT DF_SAFIR_SHR_RIGHT_SUB DEFAULT (0),
+    CASH        DECIMAL(19,0) NOT NULL CONSTRAINT DF_SAFIR_SHR_RIGHT_CASH DEFAULT (0),
+    CLAIM       DECIMAL(19,0) NOT NULL CONSTRAINT DF_SAFIR_SHR_RIGHT_CLAIM DEFAULT (0),
+    FRACTION    DECIMAL(19,6) NOT NULL CONSTRAINT DF_SAFIR_SHR_RIGHT_FRAC DEFAULT (0),
+    NOTE        NVARCHAR(300) NULL,
+    CONSTRAINT UQ_SAFIR_SHR_RIGHT UNIQUE (CASE_ID, HOLDER_ID)
+);
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_SHR_CALL_LINE', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_SHR_CALL_LINE (
+    ID          INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_SHR_CALL_LINE PRIMARY KEY,
+    CALL_ID     INT           NOT NULL CONSTRAINT FK_SAFIR_SHR_CALLL_CALL REFERENCES dbo.SAFIR_SHR_CALL (ID),
+    HOLDER_ID   INT           NOT NULL CONSTRAINT FK_SAFIR_SHR_CALLL_HOLDER REFERENCES dbo.SAFIR_SHR_HOLDER (ID),
+    QTY         BIGINT        NOT NULL,
+    AMOUNT      DECIMAL(19,0) NOT NULL,
+    PAID        DECIMAL(19,0) NOT NULL CONSTRAINT DF_SAFIR_SHR_CALLL_PAID DEFAULT (0),
+    INTEREST    DECIMAL(19,0) NOT NULL CONSTRAINT DF_SAFIR_SHR_CALLL_INT DEFAULT (0),
+    PAID_DATE   BIGINT        NULL,
+    DEFAULTED   BIT           NOT NULL CONSTRAINT DF_SAFIR_SHR_CALLL_DEF DEFAULT (0),
+    NOTE        NVARCHAR(300) NULL,
+    CONSTRAINT UQ_SAFIR_SHR_CALL_LINE UNIQUE (CALL_ID, HOLDER_ID)
+);
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_SHR_DIV', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_SHR_DIV (
+    ID            INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_SHR_DIV PRIMARY KEY,
+    FISCAL_YEAR   INT            NOT NULL,
+    GM_ID         INT            NULL CONSTRAINT FK_SAFIR_SHR_DIV_GM REFERENCES dbo.SAFIR_SHR_GM (ID),
+    APPROVE_DATE  BIGINT         NOT NULL,
+    RECORD_DATE   BIGINT         NOT NULL,
+    CLASS_ID      INT            NOT NULL CONSTRAINT FK_SAFIR_SHR_DIV_CLASS REFERENCES dbo.SAFIR_SHR_CLASS (ID),
+    NET_PROFIT    DECIMAL(19,0)  NOT NULL CONSTRAINT DF_SAFIR_SHR_DIV_NP DEFAULT (0),
+    LEGAL_RES     DECIMAL(19,0)  NOT NULL CONSTRAINT DF_SAFIR_SHR_DIV_LR DEFAULT (0),
+    OTHER_RES     DECIMAL(19,0)  NOT NULL CONSTRAINT DF_SAFIR_SHR_DIV_OR DEFAULT (0),
+    DPS           DECIMAL(19,4)  NOT NULL,
+    TOTAL         DECIMAL(19,0)  NOT NULL CONSTRAINT DF_SAFIR_SHR_DIV_TOTAL DEFAULT (0),
+    BOARD_BONUS   DECIMAL(19,0)  NOT NULL CONSTRAINT DF_SAFIR_SHR_DIV_BB DEFAULT (0),
+    PAY_DEADLINE  BIGINT         NULL,
+    STATUS        TINYINT        NOT NULL CONSTRAINT DF_SAFIR_SHR_DIV_STATUS DEFAULT (0),
+    DEED_BASE     INT            NULL,
+    RES_DEED_BASE INT            NULL,
+    NOTE          NVARCHAR(1000) NULL,
+    CRT           DATETIME       NOT NULL CONSTRAINT DF_SAFIR_SHR_DIV_CRT DEFAULT (GETDATE()),
+    CRT_USER      INT            NULL,
+    APPROVED_AT   DATETIME       NULL,
+    APPROVED_BY   INT            NULL
+);
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_SHR_DIV_LINE', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_SHR_DIV_LINE (
+    ID         INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_SHR_DIV_LINE PRIMARY KEY,
+    DIV_ID     INT           NOT NULL CONSTRAINT FK_SAFIR_SHR_DIVL_DIV REFERENCES dbo.SAFIR_SHR_DIV (ID),
+    HOLDER_ID  INT           NOT NULL CONSTRAINT FK_SAFIR_SHR_DIVL_HOLDER REFERENCES dbo.SAFIR_SHR_HOLDER (ID),
+    QTY        BIGINT        NOT NULL,
+    GROSS      DECIMAL(19,0) NOT NULL,
+    TAX        DECIMAL(19,0) NOT NULL CONSTRAINT DF_SAFIR_SHR_DIVL_TAX DEFAULT (0),
+    NET        DECIMAL(19,0) NOT NULL,
+    HELD       BIT           NOT NULL CONSTRAINT DF_SAFIR_SHR_DIVL_HELD DEFAULT (0),
+    PAID       DECIMAL(19,0) NOT NULL CONSTRAINT DF_SAFIR_SHR_DIVL_PAID DEFAULT (0),
+    LAST_PAY   BIGINT        NULL,
+    CONSTRAINT UQ_SAFIR_SHR_DIV_LINE UNIQUE (DIV_ID, HOLDER_ID)
+);
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_SHR_PAY_BATCH', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_SHR_PAY_BATCH (
+    ID         INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_SHR_PAY_BATCH PRIMARY KEY,
+    DIV_ID     INT           NOT NULL CONSTRAINT FK_SAFIR_SHR_BATCH_DIV REFERENCES dbo.SAFIR_SHR_DIV (ID),
+    PAY_DATE   BIGINT        NOT NULL,
+    BANK_HES   NVARCHAR(40)  NOT NULL,
+    ROWS_N     INT           NOT NULL,
+    TOTAL      DECIMAL(19,0) NOT NULL,
+    STATUS     TINYINT       NOT NULL CONSTRAINT DF_SAFIR_SHR_BATCH_STATUS DEFAULT (0),
+    DEED_BASE  INT           NULL,
+    CRT        DATETIME      NOT NULL CONSTRAINT DF_SAFIR_SHR_BATCH_CRT DEFAULT (GETDATE()),
+    CRT_USER   INT           NULL
+);
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_SHR_PAY', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_SHR_PAY (
+    ID          INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_SHR_PAY PRIMARY KEY,
+    LINE_ID     INT           NOT NULL CONSTRAINT FK_SAFIR_SHR_PAY_LINE REFERENCES dbo.SAFIR_SHR_DIV_LINE (ID),
+    METHOD      TINYINT       NOT NULL,
+    AMOUNT      DECIMAL(19,0) NOT NULL,
+    PAY_DATE    BIGINT        NOT NULL,
+    BATCH_ID    INT           NULL CONSTRAINT FK_SAFIR_SHR_PAY_BATCH REFERENCES dbo.SAFIR_SHR_PAY_BATCH (ID),
+    IBAN        VARCHAR(26)   NULL,
+    BANK_HES    NVARCHAR(40)  NULL,
+    OFFSET_HES  NVARCHAR(40)  NULL,
+    REF_NO      NVARCHAR(60)  NULL,
+    STATUS      TINYINT       NOT NULL CONSTRAINT DF_SAFIR_SHR_PAY_STATUS DEFAULT (1),
+    DEED_BASE   INT           NULL,
+    NOTE        NVARCHAR(300) NULL,
+    CRT         DATETIME      NOT NULL CONSTRAINT DF_SAFIR_SHR_PAY_CRT DEFAULT (GETDATE()),
+    CRT_USER    INT           NULL
+);
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_SHR_GM_ATTEND', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_SHR_GM_ATTEND (
+    ID         INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_SHR_GM_ATTEND PRIMARY KEY,
+    GM_ID      INT           NOT NULL CONSTRAINT FK_SAFIR_SHR_ATT_GM REFERENCES dbo.SAFIR_SHR_GM (ID),
+    HOLDER_ID  INT           NOT NULL CONSTRAINT FK_SAFIR_SHR_ATT_HOLDER REFERENCES dbo.SAFIR_SHR_HOLDER (ID),
+    QTY        BIGINT        NOT NULL,
+    VOTES      BIGINT        NOT NULL,
+    PRESENT    BIT           NOT NULL CONSTRAINT DF_SAFIR_SHR_ATT_PRESENT DEFAULT (0),
+    VIA        NVARCHAR(200) NULL,
+    CONSTRAINT UQ_SAFIR_SHR_GM_ATTEND UNIQUE (GM_ID, HOLDER_ID)
+);
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_SHR_GM_ITEM', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_SHR_GM_ITEM (
+    ID          INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_SHR_GM_ITEM PRIMARY KEY,
+    GM_ID       INT            NOT NULL CONSTRAINT FK_SAFIR_SHR_ITEM_GM REFERENCES dbo.SAFIR_SHR_GM (ID),
+    SEQ         INT            NOT NULL,
+    KIND        TINYINT        NOT NULL,
+    TITLE       NVARCHAR(500)  NOT NULL,
+    RESOLUTION  NVARCHAR(2000) NULL,
+    SEATS       INT            NULL,
+    YES_VOTES   BIGINT         NOT NULL CONSTRAINT DF_SAFIR_SHR_ITEM_YES DEFAULT (0),
+    NO_VOTES    BIGINT         NOT NULL CONSTRAINT DF_SAFIR_SHR_ITEM_NO DEFAULT (0),
+    ABSTAIN     BIGINT         NOT NULL CONSTRAINT DF_SAFIR_SHR_ITEM_ABS DEFAULT (0),
+    PASSED      BIT            NULL
+);
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_SHR_GM_VOTE', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_SHR_GM_VOTE (
+    ID          INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_SHR_GM_VOTE PRIMARY KEY,
+    ITEM_ID     INT           NOT NULL CONSTRAINT FK_SAFIR_SHR_VOTE_ITEM REFERENCES dbo.SAFIR_SHR_GM_ITEM (ID),
+    HOLDER_ID   INT           NULL CONSTRAINT FK_SAFIR_SHR_VOTE_HOLDER REFERENCES dbo.SAFIR_SHR_HOLDER (ID),
+    CANDIDATE   NVARCHAR(200) NULL,
+    VOTE        TINYINT       NOT NULL,
+    VOTES       BIGINT        NOT NULL
+);
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_SHR_BOARD', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_SHR_BOARD (
+    ID                 INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_SHR_BOARD PRIMARY KEY,
+    HOLDER_ID          INT           NULL CONSTRAINT FK_SAFIR_SHR_BOARD_HOLDER REFERENCES dbo.SAFIR_SHR_HOLDER (ID),
+    NAME               NVARCHAR(200) NOT NULL,
+    NATIONAL_CODE      NVARCHAR(11)  NULL,
+    REP_NAME           NVARCHAR(200) NULL,
+    REP_NATIONAL_CODE  NVARCHAR(11)  NULL,
+    ROLE               TINYINT       NOT NULL,
+    EXEC_MEMBER        BIT           NOT NULL CONSTRAINT DF_SAFIR_SHR_BOARD_EXEC DEFAULT (0),
+    FROM_DATE          BIGINT        NOT NULL,
+    TO_DATE            BIGINT        NULL,
+    END_DATE           BIGINT        NULL,
+    GM_ID              INT           NULL CONSTRAINT FK_SAFIR_SHR_BOARD_GM REFERENCES dbo.SAFIR_SHR_GM (ID),
+    QUAL_SHARES        BIGINT        NULL,
+    LOCK_ID            INT           NULL,
+    SIGN_RIGHT         BIT           NOT NULL CONSTRAINT DF_SAFIR_SHR_BOARD_SIGN DEFAULT (0),
+    BONUS_HES          NVARCHAR(40)  NULL,
+    NOTE               NVARCHAR(400) NULL,
+    CRT                DATETIME      NOT NULL CONSTRAINT DF_SAFIR_SHR_BOARD_CRT DEFAULT (GETDATE()),
+    CRT_USER           INT           NULL
+);
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_SHR_DOC', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_SHR_DOC (
+    ID          INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_SHR_DOC PRIMARY KEY,
+    OWNER_KIND  NVARCHAR(10)   NOT NULL,
+    OWNER_ID    INT            NOT NULL,
+    TITLE       NVARCHAR(200)  NOT NULL,
+    FILE_NAME   NVARCHAR(260)  NOT NULL,
+    MIME        NVARCHAR(100)  NULL,
+    BYTES       INT            NOT NULL,
+    CONTENT     VARBINARY(MAX) NOT NULL,
+    CRT         DATETIME       NOT NULL CONSTRAINT DF_SAFIR_SHR_DOC_CRT DEFAULT (GETDATE()),
+    CRT_USER    INT            NULL
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_SAFIR_SHR_DOC_OWNER' AND object_id = OBJECT_ID(N'dbo.SAFIR_SHR_DOC'))
+    CREATE INDEX IX_SAFIR_SHR_DOC_OWNER ON dbo.SAFIR_SHR_DOC (OWNER_KIND, OWNER_ID);
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_SHR_LOG', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_SHR_LOG (
+    ID         BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_SHR_LOG PRIMARY KEY,
+    AT_UTC     DATETIME2(3)   NOT NULL CONSTRAINT DF_SAFIR_SHR_LOG_AT DEFAULT (SYSUTCDATETIME()),
+    USERCO     INT            NULL,
+    USER_NAME  NVARCHAR(50)   NULL,
+    ENTITY     NVARCHAR(20)   NOT NULL,
+    ENTITY_ID  INT            NULL,
+    OP         NVARCHAR(30)   NOT NULL,
+    DETAIL     NVARCHAR(2000) NULL
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_SAFIR_SHR_LOG_ENTITY' AND object_id = OBJECT_ID(N'dbo.SAFIR_SHR_LOG'))
+    CREATE INDEX IX_SAFIR_SHR_LOG_ENTITY ON dbo.SAFIR_SHR_LOG (ENTITY, ENTITY_ID);
+GO
+
+/* مانده هر سهامدار و نوع سهم در پایان یک تاریخ: جمع ردیف های رویدادهای نهایی تا همان تاریخ. */
+CREATE OR ALTER FUNCTION dbo.SAFIR_SHR_HOLDINGS (@date BIGINT)
+RETURNS TABLE
+AS
+RETURN
+    SELECT L.HOLDER_ID, L.CLASS_ID, SUM(L.QTY) AS QTY, SUM(L.PAID) AS PAID
+    FROM dbo.SAFIR_SHR_ACTION_LINE L
+    JOIN dbo.SAFIR_SHR_ACTION A ON A.ID = L.ACTION_ID
+    WHERE A.STATUS = 2 AND A.EFF_DATE <= @date
+    GROUP BY L.HOLDER_ID, L.CLASS_ID
+    HAVING SUM(L.QTY) <> 0 OR SUM(L.PAID) <> 0;
+GO
+
+/* تنظیمات اولیه: تایید دو مرحله ای روشن، شرکت سهامی خاص، پایان سال مالی ۲۹ اسفند. */
+IF NOT EXISTS (SELECT 1 FROM dbo.SAFIR_SHR_CONFIG WHERE CFG_KEY = N'APPROVAL')
+    INSERT INTO dbo.SAFIR_SHR_CONFIG (CFG_KEY, CFG_VALUE) VALUES (N'APPROVAL', N'1');
+IF NOT EXISTS (SELECT 1 FROM dbo.SAFIR_SHR_CONFIG WHERE CFG_KEY = N'COMPANY_TYPE')
+    INSERT INTO dbo.SAFIR_SHR_CONFIG (CFG_KEY, CFG_VALUE) VALUES (N'COMPANY_TYPE', N'1');
+IF NOT EXISTS (SELECT 1 FROM dbo.SAFIR_SHR_CONFIG WHERE CFG_KEY = N'FISCAL_END')
+    INSERT INTO dbo.SAFIR_SHR_CONFIG (CFG_KEY, CFG_VALUE) VALUES (N'FISCAL_END', N'1229');
+GO
+
+IF NOT EXISTS (SELECT 1 FROM dbo.SAFIR_SHR_CLASS)
+    INSERT INTO dbo.SAFIR_SHR_CLASS (NAME, KIND, NOMINAL, VOTES_PER_SHARE) VALUES (N'سهم عادی با نام', 1, 1000, 1);
+GO
+
+/* نرخ ها و مهلت های قانونی؛ هر کدام در «تنظیمات امور سهام» با تاریخ اعتبار تازه عوض می شود. */
+DECLARE @R TABLE (K NVARCHAR(40), V DECIMAL(19,6), REF NVARCHAR(200), NOTE NVARCHAR(400));
+INSERT INTO @R (K, V, REF, NOTE) VALUES
+    (N'LEGAL_RES_PCT',        5,       N'ماده ۱۴۰ ل.ا.ق.ت', N'درصد اندوخته قانونی از سود خالص'),
+    (N'LEGAL_RES_CAP_PCT',    10,      N'ماده ۱۴۰ ل.ا.ق.ت', N'سقف اندوخته قانونی به درصد سرمایه'),
+    (N'MIN_DIST_PCT',         10,      N'ماده ۹۰ ل.ا.ق.ت', N'حداقل سود قابل تقسیم به درصد سود خالص'),
+    (N'BOARD_BONUS_PUB_PCT',  3,       N'ماده ۲۴۱ ل.ا.ق.ت (اصلاحی ۱۳۹۵)', N'سقف پاداش هیئت مدیره سهامی عام به درصد سود پرداختی به سهامداران'),
+    (N'BOARD_BONUS_PRV_PCT',  6,       N'ماده ۲۴۱ ل.ا.ق.ت (اصلاحی ۱۳۹۵)', N'سقف پاداش هیئت مدیره سهامی خاص به درصد سود پرداختی به سهامداران'),
+    (N'TRANSFER_TAX_PCT',     4,       N'تبصره ۲ ماده ۱۴۳ ق.م.م', N'مالیات نقل و انتقال سهام غیربورسی به درصد ارزش اسمی'),
+    (N'LISTED_SALE_TAX_PCT',  0.5,     N'تبصره ۱ ماده ۱۴۳ ق.م.م', N'مالیات فروش سهام بورسی به درصد ارزش فروش'),
+    (N'STAMP_PERMILLE',       0.5,     N'ماده ۴۸ ق.م.م (اصلاحی ۱۳۹۴)', N'حق تمبر سرمایه ثبت شده یا افزایش آن به در هزار ارزش اسمی'),
+    (N'LATE_BASE_PCT',        0,       N'ماده ۳۵ ل.ا.ق.ت', N'نرخ رسمی سود سالانه؛ آن را وارد کنید'),
+    (N'LATE_EXTRA_PCT',       4,       N'ماده ۳۵ ل.ا.ق.ت', N'درصد اضافه بر نرخ رسمی برای خسارت تاخیر'),
+    (N'INHERIT_MULT_1',       1.5,     N'ماده ۱۷ ق.م.م', N'ضریب مالیات ارث سهام برای طبقه اول'),
+    (N'INHERIT_MULT_2',       2,       N'ماده ۱۷ ق.م.م', N'ضریب مالیات ارث سهام برای طبقه دوم'),
+    (N'INHERIT_MULT_3',       4,       N'ماده ۱۷ ق.م.م', N'ضریب مالیات ارث سهام برای طبقه سوم'),
+    (N'MIN_CAPITAL_PUB',      5000000, N'ماده ۵ ل.ا.ق.ت', N'حداقل سرمایه سهامی عام به ریال'),
+    (N'MIN_CAPITAL_PRV',      1000000, N'ماده ۵ ل.ا.ق.ت', N'حداقل سرمایه سهامی خاص به ریال'),
+    (N'MIN_PAID_PCT',         35,      N'ماده ۶ ل.ا.ق.ت', N'حداقل درصد پرداخت در تاسیس و افزایش سرمایه نقدی'),
+    (N'AGM_MONTHS',           4,       N'ماده ۸۹ ل.ا.ق.ت', N'مهلت مجمع عادی سالیانه بعد از پایان سال مالی به ماه'),
+    (N'DIV_PAY_MONTHS',       8,       N'ماده ۲۴۰ ل.ا.ق.ت', N'مهلت پرداخت سود مصوب به ماه'),
+    (N'RIGHTS_MIN_DAYS',      60,      N'ماده ۱۷۲ ل.ا.ق.ت', N'حداقل مهلت استفاده از حق تقدم به روز'),
+    (N'CERT_MONTHS',          12,      N'ماده ۲۷ ل.ا.ق.ت', N'مهلت صدور ورقه سهم بعد از پرداخت کامل به ماه'),
+    (N'DIRECTOR_TERM_YEARS',  2,       N'ماده ۱۰۸ ل.ا.ق.ت', N'حداکثر دوره مدیران به سال'),
+    (N'INSPECTOR_TERM_YEARS', 1,       N'ماده ۱۴۴ ل.ا.ق.ت', N'دوره بازرس به سال'),
+    (N'STAMP_DUE_MONTHS',     2,       N'ماده ۴۸ ق.م.م', N'مهلت پرداخت حق تمبر بعد از ثبت به ماه'),
+    (N'DIV_WITHHOLD_PCT',     0,       N'ماده ۱۰۵ ق.م.م', N'کسر مالیات از سود سهام (معمولا صفر)');
+
+INSERT INTO dbo.SAFIR_SHR_RULE (RULE_KEY, VALID_FROM, RULE_VALUE, LEGAL_REF, NOTE)
+SELECT R.K, 13000101, R.V, R.REF, R.NOTE FROM @R R
+WHERE NOT EXISTS (SELECT 1 FROM dbo.SAFIR_SHR_RULE X WHERE X.RULE_KEY = R.K);
+GO
+
+IF OBJECT_ID(N'[dbo].[TFORMS]', N'U') IS NOT NULL
+BEGIN
+    DECLARE @Grp INT = ISNULL((SELECT TOP 1 GRP FROM [dbo].[TFORMS] WHERE FORMNAME = N'F_USER_PERMITION FORMS'), 1);
+    DECLARE @F TABLE (N INT, FORMNAME NVARCHAR(50), CAPTION NVARCHAR(100));
+    INSERT INTO @F (N, FORMNAME, CAPTION) VALUES
+        (1, N'SHR_HOLDER',  N'امور سهام: سهامداران'),
+        (2, N'SHR_ACTION',  N'امور سهام: ثبت نقل و انتقال'),
+        (3, N'SHR_APPROVE', N'امور سهام: تایید و نهایی کردن'),
+        (4, N'SHR_CERT',    N'امور سهام: برگه سهم و توقیف'),
+        (5, N'SHR_CAPITAL', N'امور سهام: تغییر سرمایه و مطالبه'),
+        (6, N'SHR_DIV',     N'امور سهام: سود سهام'),
+        (7, N'SHR_GM',      N'امور سهام: مجامع و هیئت مدیره'),
+        (8, N'SHR_REPORT',  N'امور سهام: گزارش ها'),
+        (9, N'SHR_SETUP',   N'امور سهام: تنظیمات');
+    DECLARE @i INT = 1, @name NVARCHAR(50), @cap NVARCHAR(100);
+    WHILE @i <= 9
+    BEGIN
+        SELECT @name = FORMNAME, @cap = CAPTION FROM @F WHERE N = @i;
+        IF NOT EXISTS (SELECT 1 FROM [dbo].[TFORMS] WHERE FORMNAME = @name)
+            INSERT INTO [dbo].[TFORMS] (FORMNAME, CAPTION, kind, GRP, IDH, CRT)
+            VALUES (@name, @cap, 3, @Grp, (SELECT ISNULL(MAX(IDH), 0) + 1 FROM [dbo].[TFORMS]), GETDATE());
+        SET @i += 1;
+    END;
+END;
+GO
+
+IF OBJECT_ID(N'[dbo].[TFORMS]', N'U') IS NOT NULL
+   AND OBJECT_ID(N'[dbo].[SAL_CHEK]', N'U') IS NOT NULL
+   AND OBJECT_ID(N'[dbo].[SALA_DTL]', N'U') IS NOT NULL
+BEGIN
+    DECLARE @AdminId INT = (SELECT TOP 1 IDH FROM [dbo].[TFORMS] WHERE FORMNAME = N'F_USER_PERMITION FORMS');
+
+    INSERT INTO [dbo].[SAL_CHEK] (USERCO, [OBJECT], RUN, SEE, INP, UPD, DEL, CRT)
+    SELECT D.IDD, T.IDH,
+           ISNULL(P.RUN, 0), ISNULL(P.SEE, 0), ISNULL(P.INP, 0), ISNULL(P.UPD, 0), ISNULL(P.DEL, 0),
+           GETDATE()
+    FROM [dbo].[SALA_DTL] D
+    CROSS JOIN (SELECT MIN(IDH) AS IDH FROM [dbo].[TFORMS]
+                WHERE FORMNAME IN (N'SHR_HOLDER', N'SHR_ACTION', N'SHR_APPROVE', N'SHR_CERT', N'SHR_CAPITAL',
+                                   N'SHR_DIV', N'SHR_GM', N'SHR_REPORT', N'SHR_SETUP')
+                GROUP BY FORMNAME) T
+    OUTER APPLY (SELECT TOP 1 S.RUN, S.SEE, S.INP, S.UPD, S.DEL
+                 FROM [dbo].[SAL_CHEK] S
+                 WHERE S.USERCO = D.IDD AND S.[OBJECT] = @AdminId) P
+    WHERE D.IDD IS NOT NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM [dbo].[SAL_CHEK] E
+          WHERE E.USERCO = D.IDD AND E.[OBJECT] = T.IDH
+      );
+END;
+GO
+
+PRINT N'امور سهام: جدول های SAFIR_SHR_*، تابع SAFIR_SHR_HOLDINGS و فرم های SHR_* آماده شدند.';
+GO
+";
+    }
+}

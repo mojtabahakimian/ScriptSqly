@@ -3407,6 +3407,7 @@ WHERE NOT EXISTS (SELECT 1 FROM TCOD_Countries AS target WHERE target.[Code]=see
                     ControlGatesScript(db); //Safir: گلوگاه های کنترلی (۱۲۹) — وضعیت درخواست، تایید و پرداخت وام کارکنان (PAY2_LOAN.GATE_*) و فرم های LOAN_OK و LOAN_OK_CEO
                     PortalCustDefaultsScript(db); //Safir: پرتال مشتری (۱۳۰) — انبار و کلیدواژه اعلامیه هر مشتری (SAFIR_PORTAL_CUST.ANBAR، PRICE_KEY)
                     PortalPaymentsScript(db); //Safir: پرتال مشتری (۱۳۲) — چک صیادی و فیش واریزی مشتری (SAFIR_PORTAL_PAY)
+                    SharesScript(db); //Safir: امور سهام (۱۳۳) — دفتر ثبت سهام، سرمایه، سود، مجامع و هیئت مدیره (SAFIR_SHR_*، فرم های SHR_*)
                     AiReadOnlyRoleSyncScript(db); //Safir: مشاور ارشد (۱۲۵) — DENY ِ safir_ai_reader هم‌سان با فهرستِ ممنوعِ AiSqlGuard (همیشه آخر بماند)
                 }
 

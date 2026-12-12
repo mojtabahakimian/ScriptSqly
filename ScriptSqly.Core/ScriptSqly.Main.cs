@@ -50,6 +50,7 @@ namespace ScriptSqly.Migrations
                 {
                     SalaryScript(true, db);
                     Pay2LeaveWorkflowScript(db);
+                    Pay2LoanAnsiWarningsScript(db); //Safir: (۱۳۴) بعد از وصله مرخصی، چون SalaryScript رویه ها را از نو می سازد
                 }
                 #endregion
 
@@ -3408,6 +3409,7 @@ WHERE NOT EXISTS (SELECT 1 FROM TCOD_Countries AS target WHERE target.[Code]=see
                     PortalCustDefaultsScript(db); //Safir: پرتال مشتری (۱۳۰) — انبار و کلیدواژه اعلامیه هر مشتری (SAFIR_PORTAL_CUST.ANBAR، PRICE_KEY)
                     PortalPaymentsScript(db); //Safir: پرتال مشتری (۱۳۲) — چک صیادی و فیش واریزی مشتری (SAFIR_PORTAL_PAY)
                     SharesScript(db); //Safir: امور سهام (۱۳۳) — دفتر ثبت سهام، سرمایه، سود، مجامع و هیئت مدیره (SAFIR_SHR_*، فرم های SHR_*)
+                    Pay2LoanAnsiWarningsScript(db); //Safir: (۱۳۴) ANSI_WARNINGS دور به روزرسانی PAY2_LOAN در SP_PAY2_CALC_RUN (ایندکس فیلتردار ۱۲۹ محاسبه حقوق را می ایستاند)
                     AiReadOnlyRoleSyncScript(db); //Safir: مشاور ارشد (۱۲۵) — DENY ِ safir_ai_reader هم‌سان با فهرستِ ممنوعِ AiSqlGuard (همیشه آخر بماند)
                 }
 

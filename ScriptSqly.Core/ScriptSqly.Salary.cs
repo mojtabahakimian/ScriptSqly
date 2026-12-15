@@ -230,7 +230,7 @@ VALUES
 
 ('ADV_SCOPE',            'CURRENT_MONTH', 'CURRENT_MONTH|OPEN_BALANCE|ACCOUNT_ITEMS', 'CURRENT_MONTH', N'مساعده',
  N'محدوده محاسبه مساعده',
- N'CURRENT_MONTH=فقط اسناد همان ماه | OPEN_BALANCE=کل مانده باز تا سند حقوق | ACCOUNT_ITEMS=فقط فاکتور فروش، سند دستی و سند خزانه‌ای که طرف مقابلش حساب هزینه (۷xx) است، همان ماه روی حساب شخص پرسنل، ردیف‌به‌ردیف در فیش (واریز و انتقال‌های خزانه و سند حقوق کسر نمی‌شوند)',
+ N'CURRENT_MONTH=فقط اسناد همان ماه | OPEN_BALANCE=کل مانده باز تا سند حقوق | ACCOUNT_ITEMS=اقلام همان ماه روی حساب شخص پرسنل: فاکتور فروش، سند دستی، سند خزانه ای که طرف مقابلش حساب هزینه (7xx) است و بیمه تکمیلی (حسابش در مدیریت کارگاه ها) از خالص کم می شود؛ راندمان و مزایای جدا به خالص اضافه می شود. هر کدام یک ردیف در صورت حساب است. واریز و انتقال های دیگر خزانه و سند حقوق حساب نمی شود',
  N'فقط ماه جاری|کل مانده باز|فاکتور فروش و سند دستیِ ماه','TEXT', 2),
 
 ('ADV_USE_HES_T_FILTER', '1',             '1|0',                    '1',             N'مساعده',
@@ -1802,8 +1802,18 @@ IF OBJECT_ID(N'dbo.PAY2_RUN_ACC_ITEM', N'U') IS NULL
    DATE_S  BIGINT NULL,
    TITLE   NVARCHAR(300) NOT NULL,
    AMOUNT  BIGINT NOT NULL,
+   DEDUCTED BIT NOT NULL CONSTRAINT DF_PAY2_RAI_DEDUCTED DEFAULT(1),
+   SUPP    BIT NOT NULL CONSTRAINT DF_PAY2_RAI_SUPP DEFAULT(0),
    CONSTRAINT FK_PAY2_RAI_LINE FOREIGN KEY(RUN_ID, EMP_ID) REFERENCES dbo.PAY2_RUN_LINE(RUN_ID, EMP_ID) ON DELETE CASCADE
  );
+GO
+-- DEDUCTED = 0: فقط برای اطلاع در صورت‌حساب می‌آید و از خالص کم نشده (بیمه تکمیلی با SUPP_INS_DEDUCT خاموش)
+IF OBJECT_ID(N'dbo.PAY2_RUN_ACC_ITEM', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.PAY2_RUN_ACC_ITEM', N'DEDUCTED') IS NULL
+    ALTER TABLE dbo.PAY2_RUN_ACC_ITEM ADD DEDUCTED BIT NOT NULL CONSTRAINT DF_PAY2_RAI_DEDUCTED DEFAULT(1);
+GO
+-- SUPP = 1: بیمه تکمیلی. برگشتش هم مثل راندمان جدا منفی است؛ بی این ستون از هم شناخته نمی‌شوند.
+IF OBJECT_ID(N'dbo.PAY2_RUN_ACC_ITEM', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.PAY2_RUN_ACC_ITEM', N'SUPP') IS NULL
+    ALTER TABLE dbo.PAY2_RUN_ACC_ITEM ADD SUPP BIT NOT NULL CONSTRAINT DF_PAY2_RAI_SUPP DEFAULT(0);
 GO
 IF OBJECT_ID(N'dbo.PAY2_RUN_ACC_ITEM', N'U') IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_PAY2_RAI_RUN_EMP' AND object_id = OBJECT_ID(N'dbo.PAY2_RUN_ACC_ITEM'))
@@ -1821,6 +1831,14 @@ GO
 --   • سند خزانه     : ردیف خزانه‌ای که «به حسابِ» شخص است و «از حسابش» یک حساب هزینه
 --                     (گروه «هزینه ها» در TOTA_HES) — مثل «هزینه ۲۳٪ بیمه» یا «حقوق ثابت».
 --                     واریز بانکی، انتقال حقوق و پول‌های عبوری از حساب دیگری‌اند و کسر نمی‌شوند.
+--   • بیمه تکمیلی   : ردیف خزانه‌ای که «از حسابش» حساب بیمه تکمیلیِ کارگاه است (SUPP_INS_HES در
+--                     PAY2_WORKSHOP_ACC، خودِ حساب یا زیرحساب‌هایش). تنظیم SUPP_INS_DEDUCT می‌گوید
+--                     از خالص هم کم شود (DEDUCT=1، پیش‌فرض) یا فقط در صورت‌حساب دیده شود (DEDUCT=0). ردیف برعکس
+--                     (از حساب شخص به همان حساب) برگشت بیمه است و منفی می‌آید. هر دو SUPP=1 دارند.
+--   • راندمان و مزایای جدا: بستانکارِ حساب شخص با سند دستی، یا ردیف خزانه‌ای که «از حساب» شخص به یک حساب هزینه
+--                     است، به شرطی که شرحش یکی از کلمه‌های ACC_CREDIT_WORDS را داشته باشد. مبلغ منفی است، یعنی به
+--                     خالص اضافه می‌شود. شرط شرح لازم است: بستانکارِ «خرید برای شرکت» هم همین شکل را دارد ولی
+--                     پولش جدا به شخص داده شده و اگر بیاید دو بار پرداخت می‌شود. ACC_CREDIT_ADD = 0 یعنی خاموش.
 -- سند حقوق (NO_S=11) هیچ‌وقت.
 --
 -- ACC_T کد کامل حساب شخص است (مثلاً 213-1-1-505). اگر فقط شماره‌ی تفصیلی باشد،
@@ -1853,6 +1871,25 @@ Acc AS (
     FROM Emp
     CROSS APPLY (SELECT A = N''[""'' + REPLACE(Emp.FULL_CODE, N''-'', N''"",""'') + N''""]'') J
 ),
+SuppAcc AS (
+    -- «-» ِ آخر نمی‌گذارد 116-9 با 116-90 یکی شود
+    SELECT PREFIX = TRIM(W.ACC_CODE) + N''-%''
+    FROM dbo.PAY2_WORKSHOP_ACC W
+    WHERE W.WS_ID = @WS_ID AND W.ACC_KEY = N''SUPP_INS_HES'' AND CHARINDEX(''-'', W.ACC_CODE) > 1
+),
+CreditWords AS (
+    -- STRING_SPLIT نه: سطح سازگاری بعضی دیتابیس‌ها 100 است و آنجا تابع ساخته نمی‌شود. CFG_VALUE حداکثر 500 نویسه است.
+    SELECT W = REPLACE(REPLACE(REPLACE(REPLACE(V.value, NCHAR(1610), NCHAR(1740)), NCHAR(1603), NCHAR(1705)), NCHAR(8204), N''''), N'' '', N'''')
+    FROM dbo.PAY2_CONFIG C
+    CROSS APPLY (SELECT TXT = N''،'' + REPLACE(C.CFG_VALUE, N'','', N''،'') + N''،'') L
+    CROSS JOIN (SELECT N = 1 + A.D + 10 * B.D + 100 * H.D
+                FROM (VALUES (0),(1),(2),(3),(4),(5),(6),(7),(8),(9)) A(D)
+                CROSS JOIN (VALUES (0),(1),(2),(3),(4),(5),(6),(7),(8),(9)) B(D)
+                CROSS JOIN (VALUES (0),(1),(2),(3),(4),(5)) H(D)) P
+    CROSS APPLY (SELECT value = SUBSTRING(L.TXT, P.N + 1, ISNULL(NULLIF(CHARINDEX(N''،'', L.TXT, P.N + 1), 0), P.N + 1) - P.N - 1)) V
+    WHERE C.CFG_KEY = N''ACC_CREDIT_WORDS'' AND SUBSTRING(L.TXT, P.N, 1) = N''،'' AND TRIM(V.value) <> N''''
+      AND EXISTS (SELECT 1 FROM dbo.PAY2_CONFIG A WHERE A.CFG_KEY = N''ACC_CREDIT_ADD'' AND A.CFG_VALUE = N''1'')
+),
 Items AS (
     SELECT Acc.EMP_ID, D.N_S, H.NO_S, D.TAG, D.NUMBER, H.DATE_S,
            -- شماره‌ی فاکتور پایدار است؛ شماره‌ی سند (N_S) نه — نرم‌افزار WPF آن را از نو شماره
@@ -1860,7 +1897,8 @@ Items AS (
            LABEL = CASE WHEN H.NO_S = 2 THEN N''فاکتور فروش '' + CAST(CAST(D.NUMBER AS BIGINT) AS NVARCHAR(20))
                         WHEN H.NO_S = 4 THEN N''برگشت از فروش '' + CAST(CAST(D.NUMBER AS BIGINT) AS NVARCHAR(20))
                         ELSE N''سند دستی: '' + LEFT(LTRIM(ISNULL(D.SHARH, N'''')), 120) END,
-           AMOUNT = CASE WHEN H.NO_S = 4 THEN -D.BES ELSE D.BED END
+           AMOUNT = CASE WHEN H.NO_S = 4 THEN -D.BES ELSE D.BED END,
+           SUPP = 0
     FROM Acc
     JOIN dbo.DEED_DTL D ON D.HES_K = Acc.K AND D.HES_M = Acc.M
                        AND ISNULL(D.HES_T, 0)  = Acc.T  AND ISNULL(D.HES_T2, 0) = Acc.T2
@@ -1881,34 +1919,116 @@ Items AS (
     -- «هزینه» یعنی گروه حساب کل در جدول حساب‌ها (TOTA_HES.GROUP = 71، «هزینه ها» در
     -- TCOD_HESGROUP)، نه بازه‌ی شماره‌ی حساب.
     SELECT Acc.EMP_ID, H.N_S, H.NO_S, NULL, PH.ID, H.DATE_S,
-           N''سند خزانه '' + CAST(PH.ID AS NVARCHAR(20)) + N'': '' + LEFT(LTRIM(ISNULL(PL.SHARH, N'''')), 120),
-           PL.MABL
+           CASE WHEN S.IS_SUPP = 1 THEN N''بیمه تکمیلی (سند خزانه '' + CAST(PH.ID AS NVARCHAR(20)) + N'')''
+                ELSE N''سند خزانه '' + CAST(PH.ID AS NVARCHAR(20)) + N'': '' + LEFT(LTRIM(ISNULL(PL.SHARH, N'''')), 120) END,
+           PL.MABL, S.IS_SUPP
     FROM Acc
     JOIN dbo.PGET_LST PL ON PL.THES_K = Acc.K AND PL.THES_M = Acc.M
                         AND ISNULL(PL.THES_T, 0)  = Acc.T  AND ISNULL(PL.THES_T2, 0) = Acc.T2
                         AND ISNULL(PL.THES_T3, 0) = Acc.T3 AND ISNULL(PL.THES_T4, 0) = Acc.T4
     JOIN dbo.PGET_HED PH ON PH.ID = PL.ID
     JOIN dbo.DEED_HED H ON H.N_S = PH.N_S AND H.NO_S = 5
-    JOIN dbo.TOTA_HES K ON K.NUMBER = PL.FHES_K AND K.[GROUP] = 71
+    JOIN dbo.TOTA_HES K ON K.NUMBER = PL.FHES_K
+    -- حساب بیمه تکمیلی «بدهکاران غیر تجاری» است نه هزینه؛ پس با کدِ خودش شناخته می‌شود.
+    CROSS APPLY (SELECT IS_SUPP = CASE WHEN EXISTS (
+        SELECT 1 FROM SuppAcc W
+        WHERE CONCAT(PL.FHES_K, ''-'', PL.FHES_M, ''-'', ISNULL(PL.FHES_T, 0), ''-'', ISNULL(PL.FHES_T2, 0), ''-'',
+                     ISNULL(PL.FHES_T3, 0), ''-'', ISNULL(PL.FHES_T4, 0), ''-'') LIKE W.PREFIX
+        ) THEN 1 ELSE 0 END) S
     WHERE H.DATE_S BETWEEN (@PERIOD_DATE / 100) * 100 AND (@PERIOD_DATE / 100) * 100 + 99
       AND PL.MABL > 0
+      AND (K.[GROUP] = 71 OR S.IS_SUPP = 1)
+
+    UNION ALL
+    -- راندمان و مزایایی که جدا با سند دستی به حساب شخص بستانکار شده. اول سندهای دستی ماه (کم‌اند) و بعد ردیف‌هایشان:
+    -- TOP ترتیب را نگه می‌دارد؛ بی آن، همه‌ی ردیف‌های حساب پرسنل خوانده و شرحشان با کلمه‌ها سنجیده می‌شد (۴ ثانیه بیشتر).
+    SELECT Acc.EMP_ID, D.N_S, H.NO_S, D.TAG, D.NUMBER, H.DATE_S, LEFT(LTRIM(D.SHARH), 120), -D.BES, 0
+    FROM dbo.DEED_HED H
+    CROSS APPLY (SELECT TOP (2147483647) X.* FROM dbo.DEED_DTL X WHERE X.N_S = H.N_S AND X.BES > 0) D
+    JOIN Acc ON D.HES_K = Acc.K AND D.HES_M = Acc.M
+            AND ISNULL(D.HES_T, 0)  = Acc.T  AND ISNULL(D.HES_T2, 0) = Acc.T2
+            AND ISNULL(D.HES_T3, 0) = Acc.T3 AND ISNULL(D.HES_T4, 0) = Acc.T4
+    WHERE H.NO_S = 0 AND H.DATE_S BETWEEN (@PERIOD_DATE / 100) * 100 AND (@PERIOD_DATE / 100) * 100 + 99
+      AND ISNULL(H.SHARH_S, N'''') NOT LIKE N''%افتتاح%'' AND ISNULL(H.SHARH_S, N'''') NOT LIKE N''%اختتام%''
+      AND EXISTS (SELECT 1 FROM CreditWords W WHERE CHARINDEX(W.W, REPLACE(REPLACE(REPLACE(REPLACE(D.SHARH, NCHAR(1610), NCHAR(1740)), NCHAR(1603), NCHAR(1705)), NCHAR(8204), N''''), N'' '', N'''')) > 0)
+
+    UNION ALL
+    -- همان، با سند خزانه: «از حساب» شخص «به حساب» هزینه. اگر «به حساب»، حساب بیمه تکمیلی باشد برگشت بیمه است.
+    SELECT Acc.EMP_ID, H.N_S, H.NO_S, NULL, PH.ID, H.DATE_S,
+           CASE WHEN S.IS_SUPP = 1 THEN N''برگشت بیمه تکمیلی (سند خزانه '' + CAST(PH.ID AS NVARCHAR(20)) + N'')''
+                ELSE LEFT(LTRIM(PL.SHARH), 120) END,
+           -PL.MABL, S.IS_SUPP
+    FROM Acc
+    JOIN dbo.PGET_LST PL ON PL.FHES_K = Acc.K AND PL.FHES_M = Acc.M
+                        AND ISNULL(PL.FHES_T, 0)  = Acc.T  AND ISNULL(PL.FHES_T2, 0) = Acc.T2
+                        AND ISNULL(PL.FHES_T3, 0) = Acc.T3 AND ISNULL(PL.FHES_T4, 0) = Acc.T4
+    JOIN dbo.PGET_HED PH ON PH.ID = PL.ID
+    JOIN dbo.DEED_HED H ON H.N_S = PH.N_S AND H.NO_S = 5
+    JOIN dbo.TOTA_HES K ON K.NUMBER = PL.THES_K
+    CROSS APPLY (SELECT IS_SUPP = CASE WHEN EXISTS (
+        SELECT 1 FROM SuppAcc W
+        WHERE CONCAT(PL.THES_K, ''-'', PL.THES_M, ''-'', ISNULL(PL.THES_T, 0), ''-'', ISNULL(PL.THES_T2, 0), ''-'',
+                     ISNULL(PL.THES_T3, 0), ''-'', ISNULL(PL.THES_T4, 0), ''-'') LIKE W.PREFIX
+        ) THEN 1 ELSE 0 END) S
+    WHERE H.DATE_S BETWEEN (@PERIOD_DATE / 100) * 100 AND (@PERIOD_DATE / 100) * 100 + 99
+      AND PL.MABL > 0
+      AND (S.IS_SUPP = 1 OR (K.[GROUP] = 71
+           AND EXISTS (SELECT 1 FROM CreditWords W WHERE CHARINDEX(W.W, REPLACE(REPLACE(REPLACE(REPLACE(PL.SHARH, NCHAR(1610), NCHAR(1740)), NCHAR(1603), NCHAR(1705)), NCHAR(8204), N''''), N'' '', N'''')) > 0)))
 )
 SELECT EMP_ID, N_S, NO_S, TAG, NUMBER, DATE_S,
        TITLE = CAST(LABEL
            + N'' — '' + CAST(DATE_S / 10000 AS NVARCHAR(4)) + N''/'' + RIGHT(N''0'' + CAST(DATE_S / 100 % 100 AS NVARCHAR(2)), 2)
            + N''/'' + RIGHT(N''0'' + CAST(DATE_S % 100 AS NVARCHAR(2)), 2) AS NVARCHAR(300)),
-       AMOUNT = CAST(AMOUNT AS BIGINT)
+       AMOUNT = CAST(AMOUNT AS BIGINT),
+       DEDUCT = CAST(CASE WHEN SUPP = 1 AND EXISTS (SELECT 1 FROM dbo.PAY2_CONFIG C
+                                                    WHERE C.CFG_KEY = N''SUPP_INS_DEDUCT'' AND C.CFG_VALUE = N''0'') THEN 0 ELSE 1 END AS BIT),
+       SUPP = CAST(SUPP AS BIT)
 FROM Items;
 ');
+GO
+
+-- ── بیمه تکمیلی پرسنل ──────────────────────────────────────────────────────
+-- SUPP_INS_DEDUCT: پیش‌فرض 1، یعنی از خالص پرداختی کم شود. 0 یعنی فقط در صورت‌حساب دیده شود.
+-- همان بار اول که این کلید ساخته می‌شود، اگر دقیقاً یک حساب معین با نام «بیمه تکمیلی» باشد، برای
+-- کارگاه‌ها گذاشته می‌شود. بعد از آن دیگر نه، تا حسابی که کاربر عمداً پاک کرده برنگردد.
+IF NOT EXISTS (SELECT 1 FROM dbo.PAY2_CONFIG WHERE CFG_KEY = N'SUPP_INS_DEDUCT')
+BEGIN
+    IF OBJECT_ID(N'dbo.DETA_HES', N'U') IS NOT NULL AND OBJECT_ID(N'dbo.PAY2_WORKSHOP_ACC', N'U') IS NOT NULL
+        EXEC(N'
+        DECLARE @HES NVARCHAR(50);
+        SELECT @HES = CASE WHEN COUNT(*) = 1 THEN MAX(CONCAT(N_KOL, ''-'', NUMBER)) END
+        FROM dbo.DETA_HES
+        WHERE REPLACE(REPLACE(REPLACE(REPLACE(NAME, NCHAR(1610), NCHAR(1740)), NCHAR(1603), NCHAR(1705)), NCHAR(8204), N''''), N'' '', N'''') = N''بیمهتکمیلی'';
+        IF @HES IS NOT NULL
+            INSERT dbo.PAY2_WORKSHOP_ACC (WS_ID, ACC_KEY, ACC_CODE)
+            SELECT W.WS_ID, N''SUPP_INS_HES'', @HES FROM dbo.PAY2_WORKSHOP W
+            WHERE NOT EXISTS (SELECT 1 FROM dbo.PAY2_WORKSHOP_ACC A WHERE A.WS_ID = W.WS_ID AND A.ACC_KEY = N''SUPP_INS_HES'');');
+
+    INSERT INTO dbo.PAY2_CONFIG (CFG_KEY, CFG_VALUE, CFG_OPTIONS, CFG_DEFAULT, CFG_SECTION, LABEL_FA, DESC_FA, OPT_LABELS, DATA_TYPE, ACCESS_LEVEL)
+    VALUES (N'SUPP_INS_DEDUCT', N'1', N'1|0', N'1', N'مساعده', N'بیمه تکمیلی پرسنل از خالص پرداختی کم شود؟',
+            N'وقتی محدوده مساعده «فاکتور فروش و سند دستی ماه» است، سند خزانه ای که از «حساب بیمه تکمیلی» کارگاه به حساب پرسنل خورده در صورت حساب حقوق و بدهی پرسنل می آید. بله: از خالص هم کم می شود. خیر: فقط نمایش داده می شود. تغییر این گزینه از محاسبه بعدی اثر دارد.',
+            N'بله، از خالص کم شود|خیر، فقط در صورت حساب بیاید', N'BOOL', 2);
+END;
+GO
+
+-- ── راندمان و مزایای جدا در حساب پرسنل ─────────────────────────────────────
+IF NOT EXISTS (SELECT 1 FROM dbo.PAY2_CONFIG WHERE CFG_KEY = N'ACC_CREDIT_ADD')
+    INSERT INTO dbo.PAY2_CONFIG (CFG_KEY, CFG_VALUE, CFG_OPTIONS, CFG_DEFAULT, CFG_SECTION, LABEL_FA, DESC_FA, OPT_LABELS, DATA_TYPE, ACCESS_LEVEL)
+    VALUES (N'ACC_CREDIT_ADD', N'1', N'1|0', N'1', N'مساعده', N'راندمان و مزایای جدا به خالص پرداختی اضافه شود؟',
+            N'وقتی محدوده مساعده «فاکتور فروش و سند دستی ماه» است، راندمان و مانند آن که حسابداری جدا با سند دستی یا خزانه به حساب پرسنل بستانکار کرده، در دریافتی های صورت حساب می آید و به خالص اضافه می شود. بیمه و مالیات آن حساب نمی شود. تغییر این گزینه از محاسبه بعدی اثر دارد.',
+            N'بله، به خالص اضافه شود|خیر، نیاید', N'BOOL', 2),
+           (N'ACC_CREDIT_WORDS', N'راندمان، حق اولاد', NULL, N'راندمان، حق اولاد', N'مساعده', N'کلمه های شرح سند برای راندمان و مزایای جدا',
+            N'فقط سندی می آید که شرحش یکی از این کلمه ها را داشته باشد. کلمه ها را با «،» جدا کنید. فقط چیزی را بنویسید که همراه حقوق پرداخت می کنید؛ اگر پولش جدا هم داده شود (مثل ایاب و ذهاب، بارگیری یا خرید برای شرکت)، دو بار پرداخت می شود.',
+            NULL, N'TEXT', 2);
 GO
 
 -- گزینه‌ی تازه‌ی محدوده‌ی مساعده برای دیتابیس‌های موجود (صفحه‌ی تنظیمات فقط مقادیر همین فهرست را می‌پذیرد)
 UPDATE dbo.PAY2_CONFIG
 SET CFG_OPTIONS = N'CURRENT_MONTH|OPEN_BALANCE|ACCOUNT_ITEMS',
     OPT_LABELS  = N'فقط ماه جاری|کل مانده باز|فاکتور فروش و سند دستیِ ماه',
-    DESC_FA     = N'CURRENT_MONTH=فقط اسناد همان ماه | OPEN_BALANCE=کل مانده باز تا سند حقوق | ACCOUNT_ITEMS=فقط فاکتور فروش، سند دستی و سند خزانه‌ای که طرف مقابلش حساب هزینه (۷xx) است، همان ماه روی حساب شخص پرسنل، ردیف‌به‌ردیف در فیش (واریز و انتقال‌های خزانه و سند حقوق کسر نمی‌شوند)'
+    DESC_FA     = N'CURRENT_MONTH=فقط اسناد همان ماه | OPEN_BALANCE=کل مانده باز تا سند حقوق | ACCOUNT_ITEMS=اقلام همان ماه روی حساب شخص پرسنل: فاکتور فروش، سند دستی، سند خزانه ای که طرف مقابلش حساب هزینه (7xx) است و بیمه تکمیلی (حسابش در مدیریت کارگاه ها) از خالص کم می شود؛ راندمان و مزایای جدا به خالص اضافه می شود. هر کدام یک ردیف در صورت حساب است. واریز و انتقال های دیگر خزانه و سند حقوق حساب نمی شود'
 WHERE CFG_KEY = N'ADV_SCOPE' AND (ISNULL(CFG_OPTIONS, N'') NOT LIKE N'%ACCOUNT_ITEMS%'
-                                 OR DESC_FA LIKE N'%پرداخت‌های خزانه و سند حقوق کسر نمی‌شوند%');
+                                 OR ISNULL(DESC_FA, N'') NOT LIKE N'%بیمه تکمیلی%');
 GO
 ");
 
@@ -2121,12 +2241,12 @@ BEGIN
 
     SET @NEW_RUN_ID = SCOPE_IDENTITY();
 
-    CREATE TABLE #AdvResult (EMP_ID INT, PCODE NVARCHAR(50), FULL_NAME NVARCHAR(150), RAW_BALANCE BIGINT, MANUAL_EXCL BIGINT, ADVANCE_DEDUCTION BIGINT);
+    CREATE TABLE #AdvResult (EMP_ID INT, PCODE NVARCHAR(50), FULL_NAME NVARCHAR(150), RAW_BALANCE BIGINT, MANUAL_EXCL BIGINT, ADVANCE_DEDUCTION BIGINT, ACC_CREDIT BIGINT);
     -- اقلامی که SP_PAY2_GET_ADVANCES در حالت ACCOUNT_ITEMS خوانده (فقط همان حالت پرش می‌کند)
-    CREATE TABLE #PAY2_ACC_ITEMS (EMP_ID INT, N_S FLOAT, NO_S FLOAT, TAG FLOAT, NUMBER FLOAT, DATE_S BIGINT, TITLE NVARCHAR(300), AMOUNT BIGINT);
+    CREATE TABLE #PAY2_ACC_ITEMS (EMP_ID INT, N_S FLOAT, NO_S FLOAT, TAG FLOAT, NUMBER FLOAT, DATE_S BIGINT, TITLE NVARCHAR(300), AMOUNT BIGINT, DEDUCT BIT, SUPP BIT);
     IF @ADV_ENABLED = 1
     BEGIN
-        INSERT INTO #AdvResult (EMP_ID, PCODE, FULL_NAME, RAW_BALANCE, MANUAL_EXCL, ADVANCE_DEDUCTION)
+        INSERT INTO #AdvResult (EMP_ID, PCODE, FULL_NAME, RAW_BALANCE, MANUAL_EXCL, ADVANCE_DEDUCTION, ACC_CREDIT)
         EXEC SP_PAY2_GET_ADVANCES @PERIOD_DATE = @PERIOD_DATE, @PAYROLL_N_S = @PAYROLL_N_S, @WS_ID = @WS_ID;
     END;
 
@@ -2602,7 +2722,7 @@ BEGIN
         SELECT @NEW_RUN_ID,@EMP_ID,I.ITEM_ID,V.AMOUNT,0,I.ITEM_CODE,I.ITEM_NAME,I.CALC_BASIS,I.ITEM_TYPE,0,0,0,0
         FROM #ItemDefSource I
         CROSS APPLY (VALUES(CASE I.ITEM_CODE WHEN 'INS_DED' THEN @INS_WORKER WHEN 'TAX_DED' THEN @TAX_AMOUNT WHEN 'LOAN_DED' THEN @LOAN_DED WHEN 'ADVANCE_DED' THEN @ADVANCE_DED ELSE 0 END)) V(AMOUNT)
-        WHERE I.ITEM_ID IN(@INS_DED_ID,@TAX_DED_ID,@LOAN_DED_ID,@ADV_DED_ID) AND V.AMOUNT>0;
+        WHERE I.ITEM_ID IN(@INS_DED_ID,@TAX_DED_ID,@LOAN_DED_ID,@ADV_DED_ID) AND V.AMOUNT<>0;
 
         UPDATE PAY2_LOAN_SCHED SET RUN_ID = @NEW_RUN_ID, PAID_AT = GETDATE()
         WHERE DUE_PERIOD = @PERIOD_DATE AND RUN_ID IS NULL AND LOAN_ID IN (SELECT LOAN_ID FROM PAY2_LOAN WHERE EMP_ID=@EMP_ID AND IS_ACTIVE=1);
@@ -2638,11 +2758,11 @@ BEGIN
 
     -- اقلامِ حساب شخص (فاکتور فروش / سند دستی) که امروز کسر شد، برای فیش ردیف‌به‌ردیف
     -- نگه داشته می‌شوند. عکسِ همین لحظه است؛ اصلاح بعدیِ فاکتور فیشِ صادرشده را عوض نمی‌کند.
-    INSERT INTO PAY2_RUN_ACC_ITEM (RUN_ID, EMP_ID, N_S, NO_S, TAG, NUMBER, DATE_S, TITLE, AMOUNT)
-    SELECT @NEW_RUN_ID, F.EMP_ID, F.N_S, F.NO_S, F.TAG, F.NUMBER, F.DATE_S, F.TITLE, F.AMOUNT
+    -- اقلامی که استثنای دستی پوشانده هم می‌مانند؛ صورت‌حساب آن‌ها را با یک ردیف «استثنای دستی» نشان می‌دهد.
+    INSERT INTO PAY2_RUN_ACC_ITEM (RUN_ID, EMP_ID, N_S, NO_S, TAG, NUMBER, DATE_S, TITLE, AMOUNT, DEDUCTED, SUPP)
+    SELECT @NEW_RUN_ID, F.EMP_ID, F.N_S, F.NO_S, F.TAG, F.NUMBER, F.DATE_S, F.TITLE, F.AMOUNT, F.DEDUCT, F.SUPP
     FROM #PAY2_ACC_ITEMS F
-    WHERE EXISTS (SELECT 1 FROM PAY2_RUN_LINE RL
-                  WHERE RL.RUN_ID = @NEW_RUN_ID AND RL.EMP_ID = F.EMP_ID AND RL.ADVANCE_DED > 0);
+    WHERE EXISTS (SELECT 1 FROM PAY2_RUN_LINE RL WHERE RL.RUN_ID = @NEW_RUN_ID AND RL.EMP_ID = F.EMP_ID);
     DROP TABLE #PAY2_ACC_ITEMS;
 
     UPDATE PAY2_PERIOD SET STATUS = 3 WHERE PER_ID = @PER_ID;
@@ -3340,26 +3460,35 @@ BEGIN
         -- اقلام یک‌بار خوانده می‌شوند. اگر فراخوان (SP_PAY2_CALC_RUN) جدول #PAY2_ACC_ITEMS
         -- ساخته باشد، همین اقلام برای فیش در آن هم ریخته می‌شود تا جمعِ کسر و ردیف‌های فیش
         -- از یک خواندن باشند — سندی که در فاصله‌ی دو خواندن ثبت شود آن دو را از هم جدا نکند.
-        SELECT EMP_ID, N_S, NO_S, TAG, NUMBER, DATE_S, TITLE, AMOUNT
+        SELECT EMP_ID, N_S, NO_S, TAG, NUMBER, DATE_S, TITLE, AMOUNT, DEDUCT, SUPP
         INTO #ACC_ITEMS
         FROM dbo.FN_PAY2_ACC_ITEMS(@WS_ID, @PERIOD_DATE);
 
         IF OBJECT_ID('tempdb..#PAY2_ACC_ITEMS') IS NOT NULL
-            INSERT INTO #PAY2_ACC_ITEMS (EMP_ID, N_S, NO_S, TAG, NUMBER, DATE_S, TITLE, AMOUNT)
-            SELECT EMP_ID, N_S, NO_S, TAG, NUMBER, DATE_S, TITLE, AMOUNT FROM #ACC_ITEMS;
+            INSERT INTO #PAY2_ACC_ITEMS (EMP_ID, N_S, NO_S, TAG, NUMBER, DATE_S, TITLE, AMOUNT, DEDUCT, SUPP)
+            SELECT EMP_ID, N_S, NO_S, TAG, NUMBER, DATE_S, TITLE, AMOUNT, DEDUCT, SUPP FROM #ACC_ITEMS;
 
         ;WITH I AS (
-            SELECT EMP_ID, SUM(AMOUNT) AS AMT FROM #ACC_ITEMS GROUP BY EMP_ID
+            -- INS : بیمه تکمیلی منهای برگشتش.
+            -- CRED: راندمان و مزایای جدا (سند دستی یا خزانه با مبلغ منفی؛ برگشت از فروش NO_S=4 است و در AMT می‌ماند).
+            -- استثنای دستی فقط AMT (فاکتور و سند) را می‌پوشاند، نه بیمه و راندمان را.
+            SELECT EMP_ID,
+                   SUM(CASE WHEN SUPP = 1 OR (AMOUNT < 0 AND NO_S IN (0, 5)) THEN 0 ELSE AMOUNT END) AS AMT,
+                   SUM(CASE WHEN SUPP = 1 THEN AMOUNT ELSE 0 END) AS INS,
+                   SUM(CASE WHEN SUPP = 0 AND AMOUNT < 0 AND NO_S IN (0, 5) THEN -AMOUNT ELSE 0 END) AS CRED
+            FROM #ACC_ITEMS WHERE DEDUCT = 1 GROUP BY EMP_ID
         ), X AS (
             SELECT EMP_ID, SUM(EXCL_AMOUNT) AS EXCL FROM PAY2_ADVANCE_EXCL WITH (NOLOCK)
             WHERE PERIOD_DATE BETWEEN (@PERIOD_DATE / 100) * 100 AND (@PERIOD_DATE / 100) * 100 + 99
             GROUP BY EMP_ID
         )
         SELECT E.EMP_ID, E.ACC_T AS PCODE, E.LAST_NAME + N' ' + E.FIRST_NAME AS FULL_NAME,
-               CAST(ISNULL(I.AMT, 0) AS BIGINT) AS RAW_BALANCE,
+               CAST(ISNULL(I.AMT, 0) + ISNULL(I.INS, 0) AS BIGINT) AS RAW_BALANCE,
                CAST(ISNULL(X.EXCL, 0) AS BIGINT) AS MANUAL_EXCL,
                CAST(CASE WHEN ISNULL(I.AMT, 0) - ISNULL(X.EXCL, 0) > 0
-                         THEN ISNULL(I.AMT, 0) - ISNULL(X.EXCL, 0) ELSE 0 END AS BIGINT) AS ADVANCE_DEDUCTION
+                         THEN ISNULL(I.AMT, 0) - ISNULL(X.EXCL, 0) ELSE 0 END
+                    + ISNULL(I.INS, 0) - ISNULL(I.CRED, 0) AS BIGINT) AS ADVANCE_DEDUCTION,
+               CAST(ISNULL(I.CRED, 0) AS BIGINT) AS ACC_CREDIT
         FROM PAY2_EMPLOYEE E WITH (NOLOCK)
         INNER JOIN PAY2_PERIOD P WITH (NOLOCK) ON P.WS_ID = E.WS_ID AND P.PERIOD_DATE = @PERIOD_DATE
         LEFT JOIN I ON I.EMP_ID = E.EMP_ID
@@ -3497,7 +3626,8 @@ BEGIN
                     WHEN (RAW_BALANCE - MANUAL_EXCL) < 0 THEN 0
                     ELSE RAW_BALANCE - MANUAL_EXCL
                  END
-        END AS ADVANCE_DEDUCTION
+        END AS ADVANCE_DEDUCTION,
+        CAST(0 AS BIGINT) AS ACC_CREDIT
     FROM AdvBase
     OPTION (RECOMPILE);
 
@@ -3831,7 +3961,7 @@ BEGIN
       AND (
            (@DEED_MODE IN (2, 3))
            OR
-           (@DEED_MODE = 1 AND (RL.LOAN_DED > 0 OR RL.ADVANCE_DED > 0 OR RL.OTHER_DED > 0))
+           (@DEED_MODE = 1 AND (RL.LOAN_DED > 0 OR RL.ADVANCE_DED <> 0 OR RL.OTHER_DED > 0))
       )
       AND (
            NULLIF(TRIM(E.ACC_T), '') IS NULL
@@ -3978,8 +4108,8 @@ BEGIN
         SELECT CAST(@ACC_LOAN_HES AS NVARCHAR(100)), CAST(N'کسر اقساط وام: ' + @ML + N' | ' + FULL_NAME AS NVARCHAR(500)), CAST(0 AS BIGINT), CAST(LOAN_DED AS BIGINT), CAST('LOAN_HES' AS NVARCHAR(50)), CAST(EMP_ID AS INT), CAST(FULL_NAME AS NVARCHAR(150)), 9
         FROM #SalarySplit WHERE LOAN_DED > 0
         UNION ALL
-        SELECT CAST(ADV_ACC AS NVARCHAR(100)), CAST(CASE WHEN ADV_ITEMS = 1 THEN N'تسویه فاکتور و سند حساب: ' ELSE N'تصفیه مساعده: ' END + @ML + N' | ' + FULL_NAME AS NVARCHAR(500)), CAST(0 AS BIGINT), CAST(ADVANCE_DED AS BIGINT), CAST('ADVANCE_SETTLE' AS NVARCHAR(50)), CAST(EMP_ID AS INT), CAST(FULL_NAME AS NVARCHAR(150)), 10
-        FROM #SalarySplit WHERE ADVANCE_DED > 0
+        SELECT CAST(ADV_ACC AS NVARCHAR(100)), CAST(CASE WHEN ADVANCE_DED < 0 THEN N'انتقال بستانکاری حساب پرسنل به خالص: ' WHEN ADV_ITEMS = 1 THEN N'تسویه فاکتور و سند حساب: ' ELSE N'تصفیه مساعده: ' END + @ML + N' | ' + FULL_NAME AS NVARCHAR(500)), CAST(CASE WHEN ADVANCE_DED < 0 THEN -ADVANCE_DED ELSE 0 END AS BIGINT), CAST(CASE WHEN ADVANCE_DED > 0 THEN ADVANCE_DED ELSE 0 END AS BIGINT), CAST('ADVANCE_SETTLE' AS NVARCHAR(50)), CAST(EMP_ID AS INT), CAST(FULL_NAME AS NVARCHAR(150)), 10
+        FROM #SalarySplit WHERE ADVANCE_DED <> 0
         UNION ALL
         SELECT CAST(@ACC_OTHER_DED_HES AS NVARCHAR(100)), CAST(N'سایر کسورات: ' + @ML + N' | ' + FULL_NAME AS NVARCHAR(500)), CAST(0 AS BIGINT), CAST(OTHER_DED AS BIGINT), CAST('OTHER_DED' AS NVARCHAR(50)), CAST(EMP_ID AS INT), CAST(FULL_NAME AS NVARCHAR(150)), 11
         FROM #SalarySplit WHERE OTHER_DED > 0;
@@ -4024,8 +4154,8 @@ BEGIN
         SELECT CAST(@ACC_LOAN_HES AS NVARCHAR(100)), CAST(N'کسر اقساط وام: ' + @ML + N' | ' + FULL_NAME AS NVARCHAR(500)), CAST(0 AS BIGINT), CAST(LOAN_DED AS BIGINT), CAST('LOAN_HES' AS NVARCHAR(50)), CAST(EMP_ID AS INT), CAST(FULL_NAME AS NVARCHAR(150)), 10
         FROM #SalarySplit WHERE LOAN_DED > 0
         UNION ALL
-        SELECT CAST(ADV_ACC AS NVARCHAR(100)), CAST(CASE WHEN ADV_ITEMS = 1 THEN N'تسویه فاکتور و سند حساب: ' ELSE N'تصفیه مساعده: ' END + @ML + N' | ' + FULL_NAME AS NVARCHAR(500)), CAST(0 AS BIGINT), CAST(ADVANCE_DED AS BIGINT), CAST('ADVANCE_SETTLE' AS NVARCHAR(50)), CAST(EMP_ID AS INT), CAST(FULL_NAME AS NVARCHAR(150)), 11
-        FROM #SalarySplit WHERE ADVANCE_DED > 0
+        SELECT CAST(ADV_ACC AS NVARCHAR(100)), CAST(CASE WHEN ADVANCE_DED < 0 THEN N'انتقال بستانکاری حساب پرسنل به خالص: ' WHEN ADV_ITEMS = 1 THEN N'تسویه فاکتور و سند حساب: ' ELSE N'تصفیه مساعده: ' END + @ML + N' | ' + FULL_NAME AS NVARCHAR(500)), CAST(CASE WHEN ADVANCE_DED < 0 THEN -ADVANCE_DED ELSE 0 END AS BIGINT), CAST(CASE WHEN ADVANCE_DED > 0 THEN ADVANCE_DED ELSE 0 END AS BIGINT), CAST('ADVANCE_SETTLE' AS NVARCHAR(50)), CAST(EMP_ID AS INT), CAST(FULL_NAME AS NVARCHAR(150)), 11
+        FROM #SalarySplit WHERE ADVANCE_DED <> 0
         UNION ALL
         SELECT CAST(@ACC_OTHER_DED_HES AS NVARCHAR(100)), CAST(N'سایر کسورات: ' + @ML + N' | ' + FULL_NAME AS NVARCHAR(500)), CAST(0 AS BIGINT), CAST(OTHER_DED AS BIGINT), CAST('OTHER_DED' AS NVARCHAR(50)), CAST(EMP_ID AS INT), CAST(FULL_NAME AS NVARCHAR(150)), 12
         FROM #SalarySplit WHERE OTHER_DED > 0;
@@ -4308,7 +4438,7 @@ BEGIN
         -- (ج) کسورات هر پرسنل: بدهکارِ حساب خودش
         SELECT CAST(SS.ACC_T AS NVARCHAR(100)),
                CAST(D.LABEL + N' ' + @ML + N' | ' + SS.FULL_NAME AS NVARCHAR(500)),
-               CAST(D.AMOUNT AS BIGINT), CAST(0 AS BIGINT),
+               CAST(CASE WHEN D.AMOUNT > 0 THEN D.AMOUNT ELSE 0 END AS BIGINT), CAST(CASE WHEN D.AMOUNT < 0 THEN -D.AMOUNT ELSE 0 END AS BIGINT),
                CAST('EMP_DED' AS NVARCHAR(50)), CAST(SS.EMP_ID AS INT), CAST(SS.FULL_NAME AS NVARCHAR(150)), 3
         FROM #SalarySplit SS
         INNER JOIN PAY2_ATTENDANCE A ON A.EMP_ID = SS.EMP_ID AND A.PER_ID = @PER_ID
@@ -4320,7 +4450,8 @@ BEGIN
             (N'سایر کسورات',        ISNULL(A.KASR_OTHER, 0)),
             (N'کسر کار',            SS.OTHER_DED - ISNULL(A.KASR_OTHER, 0))
         ) D(LABEL, AMOUNT)
-        WHERE D.AMOUNT > 0
+        -- منفیِ اقلام حساب یعنی راندمان و مزایای جدا از بدهی بیشتر است؛ بستانکار می‌شود
+        WHERE D.AMOUNT > 0 OR (D.AMOUNT < 0 AND D.LABEL IN (N'کسر فاکتور و سند حساب', N'تصفیه مساعده'))
 
         UNION ALL
         -- (د) حساب‌های مقصد کسورات («کسر کار» مقصد ندارد؛ هزینه را کم کرده است)
@@ -4333,8 +4464,8 @@ BEGIN
         SELECT CAST(@ACC_LOAN_HES AS NVARCHAR(100)), CAST(N'کسر اقساط وام: ' + @ML + N' | ' + FULL_NAME AS NVARCHAR(500)), CAST(0 AS BIGINT), CAST(LOAN_DED AS BIGINT), CAST('LOAN_HES' AS NVARCHAR(50)), CAST(EMP_ID AS INT), CAST(FULL_NAME AS NVARCHAR(150)), 6
         FROM #SalarySplit WHERE LOAN_DED > 0
         UNION ALL
-        SELECT CAST(ADV_ACC AS NVARCHAR(100)), CAST(CASE WHEN ADV_ITEMS = 1 THEN N'تسویه فاکتور و سند حساب: ' ELSE N'تصفیه مساعده: ' END + @ML + N' | ' + FULL_NAME AS NVARCHAR(500)), CAST(0 AS BIGINT), CAST(ADVANCE_DED AS BIGINT), CAST('ADVANCE_SETTLE' AS NVARCHAR(50)), CAST(EMP_ID AS INT), CAST(FULL_NAME AS NVARCHAR(150)), 7
-        FROM #SalarySplit WHERE ADVANCE_DED > 0
+        SELECT CAST(ADV_ACC AS NVARCHAR(100)), CAST(CASE WHEN ADVANCE_DED < 0 THEN N'انتقال بستانکاری حساب پرسنل به خالص: ' WHEN ADV_ITEMS = 1 THEN N'تسویه فاکتور و سند حساب: ' ELSE N'تصفیه مساعده: ' END + @ML + N' | ' + FULL_NAME AS NVARCHAR(500)), CAST(CASE WHEN ADVANCE_DED < 0 THEN -ADVANCE_DED ELSE 0 END AS BIGINT), CAST(CASE WHEN ADVANCE_DED > 0 THEN ADVANCE_DED ELSE 0 END AS BIGINT), CAST('ADVANCE_SETTLE' AS NVARCHAR(50)), CAST(EMP_ID AS INT), CAST(FULL_NAME AS NVARCHAR(150)), 7
+        FROM #SalarySplit WHERE ADVANCE_DED <> 0
         UNION ALL
         SELECT CAST(@ACC_OTHER_DED_HES AS NVARCHAR(100)), CAST(N'سایر کسورات: ' + @ML + N' | ' + SS.FULL_NAME AS NVARCHAR(500)), CAST(0 AS BIGINT), CAST(A.KASR_OTHER AS BIGINT), CAST('OTHER_DED' AS NVARCHAR(50)), CAST(SS.EMP_ID AS INT), CAST(SS.FULL_NAME AS NVARCHAR(150)), 8
         FROM #SalarySplit SS
@@ -4384,23 +4515,23 @@ BEGIN
         INSERT INTO @NeutralAccountDeductions (EMP_ID)
         SELECT SS.EMP_ID
         FROM #SalarySplit SS
-        WHERE SS.ADV_ITEMS = 1 AND SS.ADVANCE_DED > 0 AND SS.ADV_ACC = SS.ACC_T
+        WHERE SS.ADV_ITEMS = 1 AND SS.ADVANCE_DED <> 0 AND SS.ADV_ACC = SS.ACC_T
           AND (SELECT COUNT(*) FROM #FinalArticles D
                WHERE D.EMP_ID = SS.EMP_ID AND D.HES_CODE = SS.ACC_T COLLATE database_default
-                 AND D.ACC_KEY = 'EMP_DED' AND D.BED = SS.ADVANCE_DED AND D.BES = 0
+                 AND D.ACC_KEY = 'EMP_DED' AND D.BED - D.BES = SS.ADVANCE_DED
                  AND D.SHARH = N'کسر فاکتور و سند حساب ' + @ML + N' | ' + SS.FULL_NAME) = 1
           AND (SELECT COUNT(*) FROM #FinalArticles C
                WHERE C.EMP_ID = SS.EMP_ID AND C.HES_CODE = SS.ACC_T COLLATE database_default
-                 AND C.ACC_KEY = 'ADVANCE_SETTLE' AND C.BES = SS.ADVANCE_DED AND C.BED = 0) = 1;
+                 AND C.ACC_KEY = 'ADVANCE_SETTLE' AND C.BES - C.BED = SS.ADVANCE_DED) = 1;
 
         DELETE FA
         FROM #FinalArticles FA
         INNER JOIN @NeutralAccountDeductions N ON N.EMP_ID = FA.EMP_ID
         INNER JOIN #SalarySplit SS ON SS.EMP_ID = N.EMP_ID
         WHERE FA.HES_CODE = SS.ACC_T COLLATE database_default
-          AND ((FA.ACC_KEY = 'EMP_DED' AND FA.BED = SS.ADVANCE_DED AND FA.BES = 0
+          AND ((FA.ACC_KEY = 'EMP_DED' AND FA.BED - FA.BES = SS.ADVANCE_DED
                 AND FA.SHARH = N'کسر فاکتور و سند حساب ' + @ML + N' | ' + SS.FULL_NAME)
-            OR (FA.ACC_KEY = 'ADVANCE_SETTLE' AND FA.BES = SS.ADVANCE_DED AND FA.BED = 0));
+            OR (FA.ACC_KEY = 'ADVANCE_SETTLE' AND FA.BES - FA.BED = SS.ADVANCE_DED));
     END
 
     -- ─────────────────────────────────────────────────────────────────

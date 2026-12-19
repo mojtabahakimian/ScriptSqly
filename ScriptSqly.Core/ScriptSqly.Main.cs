@@ -3411,6 +3411,7 @@ WHERE NOT EXISTS (SELECT 1 FROM TCOD_Countries AS target WHERE target.[Code]=see
                     SharesScript(db); //Safir: امور سهام (۱۳۳) — دفتر ثبت سهام، سرمایه، سود، مجامع و هیئت مدیره (SAFIR_SHR_*، فرم های SHR_*)
                     Pay2LoanAnsiWarningsScript(db); //Safir: (۱۳۴) ANSI_WARNINGS دور به روزرسانی PAY2_LOAN در SP_PAY2_CALC_RUN (ایندکس فیلتردار ۱۲۹ محاسبه حقوق را می ایستاند)
                     CustomerTagsScript(db); //Safir: مسئول و دسته‌بندی حساب مشتری (۱۳۵) — SAFIR_CUST_CAT، SAFIR_CUST_LABEL، SAFIR_CUST_ACC_LABEL، SAFIR_CUST_ACC_OWNER، SAFIR_CUST_TAG_LOG
+                    DabirLetterCustomerScript(db); //Safir: (۱۳۶) وصل نامه دبیرخانه به حساب مشتری (SAFIR_LETTER.CompCod)
                     AiReadOnlyRoleSyncScript(db); //Safir: مشاور ارشد (۱۲۵) — DENY ِ safir_ai_reader هم‌سان با فهرستِ ممنوعِ AiSqlGuard (همیشه آخر بماند)
                 }
 

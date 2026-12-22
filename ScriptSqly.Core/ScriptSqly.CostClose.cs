@@ -7659,11 +7659,21 @@ GO
 
    ── منبع هر رقم ──
    موجودی اول/پایان دوره : کاردکس، «مانده‌مقدار × آخرین نرخ میانگین» —
-                           همان روشی که dbo.MOGHA_ANBAR و دروازه‌ی S05
-                           استفاده می‌کنند، نه جمعِ خامِ MABL_K (توضیحش
-                           در 14-s05-gate.sql آمده: S07A فقط AVRAGE را
-                           به‌روز می‌کند نه MABL_K).
+                           عیناً قاعده‌ی گزارشِ «موجودی به تفکیک انبار»
+                           (با تبدیل کالا، برگشتِ روی سطر و انبارگردانی؛
+                           بی رزروِ پیش‌فاکتور)، نه جمعِ خامِ MABL_K
+                           (S07A فقط AVRAGE را به‌روز می‌کند نه MABL_K).
    خرید دوره             : INVO_LST TAG=1 به انبارهای مواد
+   خرید کالای ساخته‌شده   : INVO_LST TAG=1 به انبارهای محصول — بی آن، کالایی
+                           که آماده خریده و فروخته شده در موجودی و فروش
+                           بود ولی در بها نه (آذر ۱۴۰۵: ۱۲۶ میلیارد)
+   سایر خروج‌ها          : گردشی که از انبارهای مواد و محصول (نقش ۱ تا ۳)
+                           بیرون می‌رود یا به آن‌ها برمی‌گردد ولی نه خرید است،
+                           نه تولید و نه فروش: انتقال به/از انبارهای «سایر» و
+                           بی‌نقش، خروج سایر (TAG=11)، برگشت خرید آزاد
+                           (TAG=26) و تبدیل کالا از/به بیرونِ این انبارها.
+                           بی این سطر، کالای نمونه یا ضایعات در بهای فروش‌رفته
+                           می‌نشست (مهر ۱۴۰۵ روی کپی محلی: ۳۳ میلیارد خالص)
    دستمزد و سربار        : CC_ConversionCost.ActualAmount — یعنی رقمِ
                            واقعیِ حسابداری، نه جذب‌شده
    فروش و بهای فروش‌رفته  : CC_ItemMargin (خروجی S12)
@@ -7733,8 +7743,21 @@ BEGIN
     ---- ارزش موجودی هر (انبار،کالا) در یک تاریخ ─────────────────────
     -- دو بار لازم است (ابتدا و پایان دوره)، پس یک جدول موقت با ستون
     -- Cut نگه می‌داریم به‌جای دو بلوک تکراری.
+    --
+    -- ⚠️ اصلاح (آذر ۱۴۰۵، اختلافِ ۳۴۶ میلیاردی با سود و زیان): نسخه‌ی قبلی
+    -- موجودی را با فهرستِ برگه‌های خودش می‌ساخت و «تبدیل کالا» (TAG=30، هر
+    -- دو سر)، برگشت‌های روی سطر (MEGH_MAR، از جمله TAG=22) و انبارگردانی را
+    -- نمی‌شناخت؛ موجودیِ محصولِ پایانِ آذر ۵۳۷ میلیارد درآمد در حالی که
+    -- «موجودی به تفکیک انبار» ۴۰۳ میلیارد نشان می‌داد. حالا مقدار و نرخ عیناً
+    -- همان قاعده‌ی گزارشِ «موجودی به تفکیک انبار» است (InventoryService.
+    -- StockFixSql در سفیر، هم‌عدد با mogudi_tafkik)، با یک تفاوتِ عمدی:
+    -- رزروِ پیش‌فاکتور (TAG=20) کم نمی‌شود، چون رزرو گردشِ کالا نیست و
+    -- ارزشِ موجودیِ دفتری را عوض نمی‌کند.
     IF OBJECT_ID('tempdb..#Inv') IS NOT NULL DROP TABLE #Inv;
-    CREATE TABLE #Inv (Cut BIGINT, Anbar INT, Code BIGINT, Qty FLOAT, Rate FLOAT);
+    CREATE TABLE #Inv (Cut BIGINT, Anbar INT, Code NVARCHAR(50), Qty FLOAT, Rate FLOAT);
+
+    IF OBJECT_ID('tempdb..#Anb') IS NOT NULL DROP TABLE #Anb;
+    SELECT DISTINCT Anbar INTO #Anb FROM dbo.CC_UnitAnbar;
 
     DECLARE @Open BIGINT = @DT1 - 1;   -- تاریخ‌ها عدد YYYYMMDD اند؛ روزِ صفر
                                        -- وجود ندارد پس این همیشه بین دو ماه می‌افتد
@@ -7745,64 +7768,77 @@ BEGIN
         SET @cut = CASE WHEN @i = 0 THEN @Open ELSE @DT2 END;
 
         ;WITH Mv AS (
-            -- ورودها
-            SELECT il.ANBAR AS Anbar, TRY_CAST(il.CODE AS BIGINT) AS Code, il.MEGHk AS M
-            FROM   dbo.INVO_LST il JOIN dbo.HEAD_LST h ON h.NUMBER=il.NUMBER AND h.TAG=il.TAG
-            WHERE  il.TAG IN (1,7,9,24,32,33) AND h.DATE_N <= @cut
-            UNION ALL
-            SELECT CAST(il.ANBARF AS INT), TRY_CAST(il.CODE AS BIGINT), il.MEGHk
-            FROM   dbo.INVO_LST il JOIN dbo.HEAD_LST h ON h.NUMBER=il.NUMBER AND h.TAG=il.TAG
-            WHERE  il.TAG=5 AND il.ANBARF IS NOT NULL AND h.DATE_N <= @cut
-            UNION ALL
-            -- خروج‌ها
-            SELECT il.ANBAR, TRY_CAST(il.CODE AS BIGINT), -il.MEGHk
-            FROM   dbo.INVO_LST il JOIN dbo.HEAD_LST h ON h.NUMBER=il.NUMBER AND h.TAG=il.TAG
-            WHERE  il.TAG IN (2,5,8,10,11,26) AND h.DATE_N <= @cut
-            UNION ALL
             -- موجودی اول سال
-            SELECT f.ANBAR, TRY_CAST(f.CODE AS BIGINT), f.MOGODI_A FROM dbo.STUF_FSK f
+            SELECT RTRIM(f.CODE) AS Code, CAST(f.ANBAR AS INT) AS Anbar, f.MOGODI_A AS Q
+            FROM   dbo.STUF_FSK f
+            WHERE  f.ANBAR IN (SELECT Anbar FROM #Anb)
+            UNION ALL
+            -- سمتِ انبارِ خودِ سطر: ورود، خروج، برگشتِ روی سطر و سمتِ خروجِ تبدیل
+            SELECT RTRIM(il.CODE), CAST(il.ANBAR AS INT),
+                   CASE WHEN il.TAG IN (1, 7, 9, 24, 32, 33)      THEN il.MEGHk - ISNULL(il.MEGH_MAR, 0)
+                        WHEN il.TAG = 22                          THEN ISNULL(il.MEGH_MAR, 0)
+                        WHEN il.TAG IN (2, 5, 8, 10, 11, 26)      THEN ISNULL(il.MEGH_MAR, 0) - il.MEGHk
+                        ELSE -il.MEGHk END                        -- TAG=30: سمتِ خروجِ تبدیل
+            FROM   dbo.INVO_LST il JOIN dbo.HEAD_LST h ON h.NUMBER = il.NUMBER AND h.TAG = il.TAG
+            WHERE  h.DATE_N <= @cut
+              AND  il.TAG IN (1, 7, 9, 24, 22, 2, 5, 8, 10, 11, 26, 30, 32, 33)
+              AND  il.ANBAR IN (SELECT Anbar FROM #Anb)
+            UNION ALL
+            -- انتقال: سمتِ انبارِ مقصد
+            SELECT RTRIM(il.CODE), CAST(il.ANBARF AS INT), il.MEGHk - ISNULL(il.MEGH_MAR, 0)
+            FROM   dbo.INVO_LST il JOIN dbo.HEAD_LST h ON h.NUMBER = il.NUMBER AND h.TAG = il.TAG
+            WHERE  il.TAG = 5 AND h.DATE_N <= @cut
+              AND  il.ANBARF IN (SELECT Anbar FROM #Anb)
+            UNION ALL
+            -- تبدیل کالا: سمتِ ورود، کالای مقصد (N_RASID) در انبارِ مقصد
+            SELECT RTRIM(il.N_RASID), CAST(il.ANBARF AS INT), il.MEGH_MAR
+            FROM   dbo.INVO_LST il JOIN dbo.HEAD_LST h ON h.NUMBER = il.NUMBER AND h.TAG = il.TAG
+            WHERE  il.TAG = 30 AND il.N_RASID IS NOT NULL AND il.MEGH_MAR > 0
+              AND  h.DATE_N <= @cut
+              AND  il.ANBARF IN (SELECT Anbar FROM #Anb)
+            UNION ALL
+            -- انبارگردانیِ سنددار
+            SELECT RTRIM(l.CODE), CAST(g.GRD_ANBAR AS INT), l.NUM3 - l.MOG
+            FROM   dbo.ANBGRD_LST l JOIN dbo.ANBGRD_HEAD g ON g.GRD_NUM = l.GRD_NUM
+            WHERE  g.GRD_DATE <= @cut AND g.N_S IS NOT NULL
+              AND  g.GRD_ANBAR IN (SELECT Anbar FROM #Anb)
         ),
         Q AS (
-            SELECT Anbar, Code, SUM(M) AS Qty FROM Mv
-            WHERE Anbar IS NOT NULL AND Code IS NOT NULL
-            GROUP BY Anbar, Code
+            -- جمعِ decimal: جمعِ float ِ مقدارهای بزرگ گرد کردن را جابه‌جا می‌کرد
+            SELECT Code, Anbar, SUM(CAST(Q AS DECIMAL(38, 10))) AS Qty
+            FROM   Mv
+            WHERE  Code IS NOT NULL AND Anbar IS NOT NULL
+            GROUP BY Code, Anbar
+        ),
+        Src AS (
+            -- آخرین نرخ میانگین: سمتِ انبارِ سطر AVRAGE، سمتِ انبارِ مقصد AVRAGE2
+            -- (در تبدیل کالا مالِ کالای مقصد)، عیناً مثلِ «موجودی به تفکیک انبار»
+            SELECT RTRIM(il.CODE) AS Code, CAST(il.ANBAR AS INT) AS Anbar, il.AVRAGE AS Av, h.DATE_N, il.NUMBER
+            FROM   dbo.INVO_LST il JOIN dbo.HEAD_LST h ON h.NUMBER = il.NUMBER AND h.TAG = il.TAG
+            WHERE  h.DATE_N <= @cut AND il.TAG NOT IN (20, 23)
+              AND  il.ANBAR IN (SELECT Anbar FROM #Anb)
+            UNION
+            SELECT RTRIM(CASE WHEN il.TAG = 30 THEN il.N_RASID ELSE il.CODE END), CAST(il.ANBARF AS INT),
+                   il.AVRAGE2, h.DATE_N, il.NUMBER
+            FROM   dbo.INVO_LST il JOIN dbo.HEAD_LST h ON h.NUMBER = il.NUMBER AND h.TAG = il.TAG
+            WHERE  h.DATE_N <= @cut AND il.TAG NOT IN (20, 23) AND il.ANBARF IS NOT NULL
+              AND  (il.TAG <> 30 OR il.N_RASID IS NOT NULL)
+              AND  il.ANBARF IN (SELECT Anbar FROM #Anb)
         ),
         R AS (
-            -- آخرین نرخ میانگینِ ثبت‌شده تا این تاریخ؛ تای‌برک عیناً
-            -- همان چیزی که در دروازه‌ی S05 تصحیح شد (id نزولی).
-            SELECT Anbar, Code, Rate,
-                   ROW_NUMBER() OVER (PARTITION BY Anbar, Code
-                                      ORDER BY DATE_N DESC, tartib DESC, NUMBER DESC, ID DESC) rn
-            FROM (
-                SELECT il.ANBAR AS Anbar, TRY_CAST(il.CODE AS BIGINT) AS Code,
-                       il.AVRAGE AS Rate, h.DATE_N, t.tartib, il.NUMBER, il.ID
-                FROM   dbo.INVO_LST il
-                JOIN   dbo.HEAD_LST h ON h.NUMBER=il.NUMBER AND h.TAG=il.TAG
-                JOIN   dbo.TAGCOD t ON t.CODE=il.TAG
-                WHERE  il.TAG IN (1,7,9,24) AND h.DATE_N <= @cut
-                UNION ALL
-                -- برگشت به انبار (TAG 32/33): میانگینِ بعد از ورود در AVRAGE2
-                SELECT il.ANBAR, TRY_CAST(il.CODE AS BIGINT), il.AVRAGE2, h.DATE_N, t.tartib, il.NUMBER, il.ID
-                FROM   dbo.INVO_LST il
-                JOIN   dbo.HEAD_LST h ON h.NUMBER=il.NUMBER AND h.TAG=il.TAG
-                JOIN   dbo.TAGCOD t ON t.CODE=il.TAG
-                WHERE  il.TAG IN (32,33) AND h.DATE_N <= @cut
-                UNION ALL
-                SELECT CAST(il.ANBARF AS INT), TRY_CAST(il.CODE AS BIGINT),
-                       il.AVRAGE2, h.DATE_N, t.tartib, il.NUMBER, il.ID
-                FROM   dbo.INVO_LST il
-                JOIN   dbo.HEAD_LST h ON h.NUMBER=il.NUMBER AND h.TAG=il.TAG
-                JOIN   dbo.TAGCOD t ON t.CODE=il.TAG
-                WHERE  il.TAG=5 AND il.ANBARF IS NOT NULL AND h.DATE_N <= @cut
-            ) x
+            -- هم‌تاریخ و هم‌شماره: میانگینِ کوچک‌تر، مثلِ همان گزارش
+            SELECT Code, Anbar, Av,
+                   ROW_NUMBER() OVER (PARTITION BY Code, Anbar ORDER BY DATE_N DESC, NUMBER DESC, Av) AS rn
+            FROM   Src
         )
         INSERT #Inv (Cut, Anbar, Code, Qty, Rate)
-        SELECT @cut, q.Anbar, q.Code, q.Qty,
-               ISNULL(r.Rate, f.FI_A)
+        SELECT @cut, q.Anbar, q.Code, CAST(q.Qty AS FLOAT),
+               COALESCE(r.Av, f.FI_A, 0)
         FROM   Q q
-        LEFT   JOIN R r ON r.Anbar=q.Anbar AND r.Code=q.Code AND r.rn=1
-        LEFT   JOIN dbo.STUF_FSK f ON f.ANBAR=q.Anbar AND TRY_CAST(f.CODE AS BIGINT)=q.Code
-        WHERE  ABS(q.Qty) > 0.0001;
+        LEFT   JOIN R r ON r.Code = q.Code AND r.Anbar = q.Anbar AND r.rn = 1
+        LEFT   JOIN dbo.STUF_FSK f ON f.ANBAR = q.Anbar AND RTRIM(f.CODE) = q.Code
+        WHERE  ABS(q.Qty) > 0.0001
+        OPTION (RECOMPILE);
 
         SET @i += 1;
     END
@@ -7811,7 +7847,7 @@ BEGIN
     IF OBJECT_ID('tempdb..#ByRole') IS NOT NULL DROP TABLE #ByRole;
 
     SELECT  i.Cut, ua.AnbarRole AS Role,
-            SUM(ROUND(i.Qty, 2) * ISNULL(i.Rate, 0)) AS Val
+            SUM(i.Qty * ISNULL(i.Rate, 0)) AS Val
     INTO    #ByRole
     FROM    #Inv i
     JOIN    (SELECT Anbar, MIN(AnbarRole) AS AnbarRole
@@ -7833,6 +7869,18 @@ BEGIN
         WHERE  il.TAG = 1 AND ua.AnbarRole IN (1,2)
           AND  h.DATE_N BETWEEN @DT1 AND @DT2), 0);
 
+    ---- خرید کالای ساخته‌شده/بازرگانی: رسید خرید مستقیم به انبارهای محصول.
+    -- در «بهای کالای تولیدشده» نیست (تولید نشده) ولی در موجودیِ محصول و فروش
+    -- هست؛ پس در یادداشتِ کالای فروش‌رفته کنارِ بهای تولید می‌آید.
+    DECLARE @PurchaseFg FLOAT = ISNULL((
+        SELECT SUM(il.MABL_K)
+        FROM   dbo.INVO_LST il
+        JOIN   dbo.HEAD_LST h ON h.NUMBER=il.NUMBER AND h.TAG=il.TAG
+        JOIN   (SELECT Anbar, MIN(AnbarRole) AS AnbarRole
+                FROM dbo.CC_UnitAnbar GROUP BY Anbar) ua ON ua.Anbar = il.ANBAR
+        WHERE  il.TAG = 1 AND ua.AnbarRole = 3
+          AND  h.DATE_N BETWEEN @DT1 AND @DT2), 0);
+
     ---- نیمه‌ساخته‌ی بازگشتی: انتقال از انبار محصول به انبار مصرفی.
     -- سطر اطلاعی است، نه جزئی از مواد — دلیلش بالای همین فایل.
     DECLARE @Recirc FLOAT = ISNULL((
@@ -7846,6 +7894,23 @@ BEGIN
         WHERE  il.TAG = 5 AND us.AnbarRole = 3 AND ud.AnbarRole = 1
           AND  h.DATE_N BETWEEN @DT1 AND @DT2), 0);
 
+    ---- سایر خروج‌ها: گردشِ مرزِ انبارهای مواد و محصول، جز خرید و تولید و فروش.
+    -- مثبت = بیرون رفته (از موجودی کم شده ولی بهای فروش‌رفته نیست)
+    DECLARE @OtherOut FLOAT = ISNULL((
+        SELECT SUM(CASE WHEN s.InGrp = 1 AND d.InGrp = 0 THEN  ISNULL(il.MABL_K, 0)
+                        WHEN s.InGrp = 0 AND d.InGrp = 1 THEN -ISNULL(il.MABL_K, 0)
+                        ELSE 0 END)
+        FROM   dbo.INVO_LST il
+        JOIN   dbo.HEAD_LST h ON h.NUMBER=il.NUMBER AND h.TAG=il.TAG
+        CROSS  APPLY (SELECT CASE WHEN EXISTS (SELECT 1 FROM dbo.CC_UnitAnbar ua
+                                               WHERE ua.Anbar = il.ANBAR AND ua.AnbarRole IN (1,2,3))
+                                  THEN 1 ELSE 0 END AS InGrp) s
+        CROSS  APPLY (SELECT CASE WHEN il.TAG IN (5, 30) AND EXISTS (SELECT 1 FROM dbo.CC_UnitAnbar ua
+                                               WHERE ua.Anbar = CAST(il.ANBARF AS INT) AND ua.AnbarRole IN (1,2,3))
+                                  THEN 1 ELSE 0 END AS InGrp) d
+        WHERE  il.TAG IN (5, 11, 26, 30)
+          AND  h.DATE_N BETWEEN @DT1 AND @DT2), 0);
+
     ---- دستمزد و سربارِ واقعی
     DECLARE @Wage FLOAT = ISNULL((SELECT SUM(ActualAmount) FROM dbo.CC_ConversionCost
                                   WHERE RunId=@RunId AND CostKind=1), 0),
@@ -7856,7 +7921,7 @@ BEGIN
             @MatUsed  FLOAT = @MatOpen + @Purchase - @MatClose;
     DECLARE @MfgCost  FLOAT = @MatUsed + @Wage + @Oh;
     DECLARE @COGM     FLOAT = @MfgCost;          -- WIP جدا نگه‌داری نمی‌شود
-    DECLARE @COGS     FLOAT = @FgOpen + @COGM - @FgClose;
+    DECLARE @COGS     FLOAT = @FgOpen + @COGM + @PurchaseFg - @OtherOut - @FgClose;
 
     ---- ارقام سود و زیان از S12
     DECLARE @Sales FLOAT = ISNULL((SELECT SUM(SalesAmount) FROM dbo.CC_ItemMargin WHERE RunId=@RunId), 0),
@@ -7898,7 +7963,9 @@ BEGIN
        سطرِ اطلاعی‌اند (همان تغییر را می‌سازند و جزوِ جمع نیستند). */
     SELECT * FROM (VALUES
         (10, N'بهای تمام‌شده کالای تولیدشده',          @COGM,    0),
+        (15, N'خرید کالای ساخته‌شده و بازرگانی',       @PurchaseFg, 0),
         (20, N'(افزایش) کاهش موجودی کالای ساخته‌شده',  @FgOpen - @FgClose, 0),
+        (25, N'کسر: سایر خروج‌ها (انتقال به سایر انبارها، خروج سایر، تبدیل)', -@OtherOut, 0),
         (30, N'بهای تمام‌شده کالای فروش‌رفته',          @COGS,    2),
         (40, N'ــ موجودی کالای ساخته‌شده اول دوره',     @FgOpen,  3),
         (50, N'ــ موجودی کالای ساخته‌شده پایان دوره',   @FgClose, 3),

@@ -66,7 +66,7 @@ BEGIN TRY
         DECLARE @prefixes TABLE (prefix SYSNAME PRIMARY KEY);
         INSERT @prefixes (prefix) VALUES
             (N'PAY2_'), (N'V_PAY2_'), (N'LIST_SALARY'), (N'LISTSALARY'), (N'Q_FISH_'),
-            (N'TRACE_COMPLAINT'), (N'TRACE_RECALL'), (N'SAFIR_LETTER');
+            (N'TRACE_COMPLAINT'), (N'TRACE_RECALL'), (N'SAFIR_LETTER'), (N'SAFIR_LEGAL');
 
         DECLARE @denied TABLE (object_id INT PRIMARY KEY);
         INSERT @denied (object_id)

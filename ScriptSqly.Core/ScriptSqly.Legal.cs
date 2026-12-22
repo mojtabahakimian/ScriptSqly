@@ -1,0 +1,312 @@
+﻿using Microsoft.Data.SqlClient;
+
+namespace ScriptSqly.Migrations
+{
+    public static partial class ScriptSqly
+    {
+        /// <summary>
+        /// دایره حقوقی در سفیر (مهاجرت ۱۴۰): SAFIR_LEGAL_CASE، ITEM، ACTION، ACTION_ITEM، EVENT، DOC و CONFIG و دو فرم LEGAL_REFER و
+        /// LEGAL_CASE. PAY_GETD، PGET_LST، اسناد و جدول‌های حساب دست نمی‌خورند.
+        ///
+        /// متن زیر باید مو‌به‌مو با Server/Database/140-legal.sql در مخزن Safir یکی بماند. idempotent است.
+        /// </summary>
+        private static void LegalScript(SqlConnection db)
+        {
+            ExecuteBatches(db, LegalSql);
+        }
+
+        private const string LegalSql = @"/* ═══════════════════════════════════════════════════════════════════
+   دایره حقوقی (فقط سفیر، مهاجرت ۱۴۰): پیگیری چک‌های برگشتی دریافتی.
+
+   • SAFIR_LEGAL_CASE: پرونده هر بدهکار.
+   • SAFIR_LEGAL_ITEM: هر چک ارجاع‌شده با نسخه کامل مشخصاتش؛ چک برگشتی به سال تازه نمی‌رود، پس نسخه لازم است.
+   • SAFIR_LEGAL_ACTION و SAFIR_LEGAL_ACTION_ITEM: اقدام‌ها و چک‌های زیر هر اقدام.
+   • SAFIR_LEGAL_EVENT: خط زمان، موعد، وصول و هزینه؛ حذف نمی‌شود، باطل می‌شود.
+   • SAFIR_LEGAL_DOC: مدارک. SAFIR_LEGAL_CONFIG: تنظیم‌ها، آخرین شماره پرونده و نشان MOVED_TO.
+   هیچ ستونی به PAY_GETD، PGET_LST، DEED_* یا جدول‌های حساب اضافه نمی‌شود و کلید خارجی به آن‌ها ندارد.
+   مجوز اولیه دو فرم LEGAL_REFER و LEGAL_CASE از فرم «تعیین سطح دسترسی» کپی می‌شود. idempotent است.
+   ═══════════════════════════════════════════════════════════════════ */
+
+SET ANSI_NULLS ON;
+GO
+SET QUOTED_IDENTIFIER ON;
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_LEGAL_CONFIG', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_LEGAL_CONFIG (
+    CFG_KEY    NVARCHAR(50)  NOT NULL CONSTRAINT PK_SAFIR_LEGAL_CONFIG PRIMARY KEY,
+    CFG_VALUE  NVARCHAR(400) NULL
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM dbo.SAFIR_LEGAL_CONFIG WHERE CFG_KEY = N'LAST_CASE_NO')
+    INSERT INTO dbo.SAFIR_LEGAL_CONFIG (CFG_KEY, CFG_VALUE) VALUES (N'LAST_CASE_NO', N'0');
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_LEGAL_CASE', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_LEGAL_CASE (
+    ID             INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_LEGAL_CASE PRIMARY KEY,
+    CASE_NO        INT            NOT NULL,
+    HES            NVARCHAR(50)   NOT NULL,
+    PARTY_NAME     NVARCHAR(200)  NOT NULL,
+    NATIONAL_CODE  NVARCHAR(20)   NULL,
+    PHONE          NVARCHAR(100)  NULL,
+    ADDRESS        NVARCHAR(500)  NULL,
+    OWNER_USER     INT            NULL,
+    OWNER_CRT      DATETIME       NULL,
+    LAWYER         NVARCHAR(200)  NULL,
+    STATUS         TINYINT        NOT NULL CONSTRAINT DF_SAFIR_LEGAL_CASE_STATUS DEFAULT (1),
+    OPEN_DATE      BIGINT         NOT NULL,
+    CLOSE_DATE     BIGINT         NULL,
+    CLOSE_NOTE     NVARCHAR(1000) NULL,
+    NOTE           NVARCHAR(2000) NULL,
+    VER            INT            NOT NULL CONSTRAINT DF_SAFIR_LEGAL_CASE_VER DEFAULT (0),
+    CRT            DATETIME       NOT NULL CONSTRAINT DF_SAFIR_LEGAL_CASE_CRT DEFAULT (GETDATE()),
+    CRT_USER       INT            NULL,
+    CONSTRAINT CK_SAFIR_LEGAL_CASE_STATUS CHECK (STATUS IN (1, 2))
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_SAFIR_LEGAL_CASE_NO' AND object_id = OBJECT_ID(N'dbo.SAFIR_LEGAL_CASE'))
+    CREATE UNIQUE INDEX UX_SAFIR_LEGAL_CASE_NO ON dbo.SAFIR_LEGAL_CASE (CASE_NO);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_SAFIR_LEGAL_CASE_HES' AND object_id = OBJECT_ID(N'dbo.SAFIR_LEGAL_CASE'))
+    CREATE INDEX IX_SAFIR_LEGAL_CASE_HES ON dbo.SAFIR_LEGAL_CASE (HES, STATUS);
+GO
+
+/* STATUS: ۱ در انتظار پذیرش، ۲ نزد دایره حقوقی، ۳ رد شده، ۴ لغو شده، ۵ خارج شده */
+IF OBJECT_ID(N'dbo.SAFIR_LEGAL_ITEM', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_LEGAL_ITEM (
+    ID             INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_LEGAL_ITEM PRIMARY KEY,
+    CASE_ID        INT            NULL CONSTRAINT FK_SAFIR_LEGAL_ITEM_CASE REFERENCES dbo.SAFIR_LEGAL_CASE (ID),
+    STATUS         TINYINT        NOT NULL CONSTRAINT DF_SAFIR_LEGAL_ITEM_STATUS DEFAULT (1),
+    /* نسخه چک؛ CHQ_ID = PAY_GETD.ID همین دیتابیس، خالی = سال قبل یا ثبت دستی */
+    CHQ_ID         BIGINT         NULL,
+    SRC_YEAR       INT            NOT NULL,
+    N_SERI         BIGINT         NOT NULL,
+    ABS_SERI       BIGINT         NOT NULL,
+    BANK           INT            NOT NULL,
+    BANK_NAME      NVARCHAR(200)  NULL,
+    SHOBEH         NVARCHAR(100)  NULL,
+    DATE_S         BIGINT         NOT NULL,
+    RECV_DATE      BIGINT         NULL,
+    AMOUNT         DECIMAL(19,0)  NOT NULL,
+    NAME_TAH       NVARCHAR(200)  NULL,
+    N_HESAB        NVARCHAR(50)   NULL,
+    SAYADI         NVARCHAR(30)   NULL,
+    /* برگشت: بدهکار از HES2، گیرنده قبلی از HES1 */
+    HES            NVARCHAR(50)   NOT NULL,
+    BOUNCE_DATE    BIGINT         NULL,
+    BOUNCE_DOC     INT            NULL,
+    PREV_HES       NVARCHAR(50)   NULL,
+    PREV_NAME      NVARCHAR(200)  NULL,
+    PREV_SETTLE    BIGINT         NULL,
+    /* گواهی عدم پرداخت؛ CERT_OURS: ۱ به نام شرکت، ۰ به نام دیگری، خالی = نامعلوم */
+    CERT_DATE      BIGINT         NULL,
+    CERT_CODE      NVARCHAR(30)   NULL,
+    CERT_REASON    TINYINT        NULL,
+    CERT_SHORTAGE  DECIMAL(19,0)  NULL,
+    CERT_OURS      BIT            NULL,
+    CERT_HOLDER    NVARCHAR(200)  NULL,
+    /* طرف‌ها؛ PARTY_ROLE: ۱ مشتری صادرکننده است، ۲ ظهرنویس */
+    PARTY_ROLE     TINYINT        NULL,
+    DRAWER_NAME    NVARCHAR(200)  NULL,
+    DRAWER_CODE    NVARCHAR(20)   NULL,
+    SIGNER_NAME    NVARCHAR(200)  NULL,
+    SIGNER_CODE    NVARCHAR(20)   NULL,
+    /* نشان‌ها؛ خالی = نامعلوم */
+    SAYAD_REG      BIT            NULL,
+    IS_COND        BIT            NULL,
+    IS_GUARANTEE   BIT            NULL,
+    IS_BLANK       BIT            NULL,
+    PLACE          TINYINT        NULL,
+    NOTE           NVARCHAR(1000) NULL,
+    /* گردش */
+    REF_DATE       BIGINT         NOT NULL,
+    REF_USER       INT            NULL,
+    REF_NAME       NVARCHAR(100)  NULL,
+    ACC_DATE       BIGINT         NULL,
+    ACC_USER       INT            NULL,
+    ACC_NAME       NVARCHAR(100)  NULL,
+    END_DATE       BIGINT         NULL,
+    END_USER       INT            NULL,
+    END_NAME       NVARCHAR(100)  NULL,
+    END_REASON     NVARCHAR(1000) NULL,
+    EXIT_RESULT    TINYINT        NULL,
+    SETTLE_AMOUNT  DECIMAL(19,0)  NULL,
+    VER            INT            NOT NULL CONSTRAINT DF_SAFIR_LEGAL_ITEM_VER DEFAULT (0),
+    CRT            DATETIME       NOT NULL CONSTRAINT DF_SAFIR_LEGAL_ITEM_CRT DEFAULT (GETDATE()),
+    CONSTRAINT CK_SAFIR_LEGAL_ITEM_STATUS CHECK (STATUS BETWEEN 1 AND 5),
+    CONSTRAINT CK_SAFIR_LEGAL_ITEM_CASE CHECK ((STATUS IN (2, 5) AND CASE_ID IS NOT NULL) OR (STATUS IN (1, 3, 4) AND CASE_ID IS NULL)),
+    CONSTRAINT CK_SAFIR_LEGAL_ITEM_SERI CHECK (ABS_SERI = ABS(N_SERI)),
+    CONSTRAINT CK_SAFIR_LEGAL_ITEM_EXIT CHECK (STATUS <> 5 OR EXIT_RESULT IS NOT NULL)
+);
+GO
+
+/* هر برگ چک فقط یک ارجاع باز؛ دو کاربر هم‌زمان هم نمی‌توانند دو بار بفرستند */
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_SAFIR_LEGAL_ITEM_OPEN' AND object_id = OBJECT_ID(N'dbo.SAFIR_LEGAL_ITEM'))
+    CREATE UNIQUE INDEX UX_SAFIR_LEGAL_ITEM_OPEN ON dbo.SAFIR_LEGAL_ITEM (ABS_SERI, BANK, DATE_S) WHERE STATUS IN (1, 2);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_SAFIR_LEGAL_ITEM_CHQ' AND object_id = OBJECT_ID(N'dbo.SAFIR_LEGAL_ITEM'))
+    CREATE INDEX IX_SAFIR_LEGAL_ITEM_CHQ ON dbo.SAFIR_LEGAL_ITEM (CHQ_ID) INCLUDE (STATUS, CASE_ID);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_SAFIR_LEGAL_ITEM_CASE' AND object_id = OBJECT_ID(N'dbo.SAFIR_LEGAL_ITEM'))
+    CREATE INDEX IX_SAFIR_LEGAL_ITEM_CASE ON dbo.SAFIR_LEGAL_ITEM (CASE_ID);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_SAFIR_LEGAL_ITEM_HES' AND object_id = OBJECT_ID(N'dbo.SAFIR_LEGAL_ITEM'))
+    CREATE INDEX IX_SAFIR_LEGAL_ITEM_HES ON dbo.SAFIR_LEGAL_ITEM (HES);
+GO
+
+/* STAGE: مرحله از فهرست ثابت همان نوع اقدام (LegalCodes.StagesOf)، مثلا ثبت دادخواست، رای بدوی، تجدیدنظر */
+IF OBJECT_ID(N'dbo.SAFIR_LEGAL_ACTION', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_LEGAL_ACTION (
+    ID             INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_LEGAL_ACTION PRIMARY KEY,
+    CASE_ID        INT            NOT NULL CONSTRAINT FK_SAFIR_LEGAL_ACTION_CASE REFERENCES dbo.SAFIR_LEGAL_CASE (ID),
+    KIND           TINYINT        NOT NULL,
+    AUTHORITY      NVARCHAR(200)  NULL,
+    BRANCH         NVARCHAR(100)  NULL,
+    FILE_NO        NVARCHAR(50)   NULL,
+    ARCHIVE_NO     NVARCHAR(50)   NULL,
+    START_DATE     BIGINT         NOT NULL,
+    END_DATE       BIGINT         NULL,
+    STAGE          TINYINT        NULL,
+    STAGE_DATE     BIGINT         NULL,
+    STAGE_NOTE     NVARCHAR(200)  NULL,
+    CLAIM_AMOUNT   DECIMAL(19,0)  NULL,
+    RESULT         NVARCHAR(500)  NULL,
+    NOTE           NVARCHAR(1000) NULL,
+    VER            INT            NOT NULL CONSTRAINT DF_SAFIR_LEGAL_ACTION_VER DEFAULT (0),
+    CRT            DATETIME       NOT NULL CONSTRAINT DF_SAFIR_LEGAL_ACTION_CRT DEFAULT (GETDATE()),
+    CRT_USER       INT            NULL,
+    CONSTRAINT CK_SAFIR_LEGAL_ACTION_KIND CHECK (KIND BETWEEN 1 AND 7)
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_SAFIR_LEGAL_ACTION_CASE' AND object_id = OBJECT_ID(N'dbo.SAFIR_LEGAL_ACTION'))
+    CREATE INDEX IX_SAFIR_LEGAL_ACTION_CASE ON dbo.SAFIR_LEGAL_ACTION (CASE_ID);
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_LEGAL_ACTION_ITEM', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_LEGAL_ACTION_ITEM (
+    ACTION_ID      INT            NOT NULL CONSTRAINT FK_SAFIR_LEGAL_ACTION_ITEM_ACTION REFERENCES dbo.SAFIR_LEGAL_ACTION (ID),
+    ITEM_ID        INT            NOT NULL CONSTRAINT FK_SAFIR_LEGAL_ACTION_ITEM_ITEM REFERENCES dbo.SAFIR_LEGAL_ITEM (ID),
+    CONSTRAINT PK_SAFIR_LEGAL_ACTION_ITEM PRIMARY KEY (ACTION_ID, ITEM_ID)
+);
+GO
+
+/* KIND: ۱ یادداشت، ۲ جلسه، ۳ ابلاغ، ۴ رای، ۵ جابه‌جایی مدرک، ۶ وصول، ۷ هزینه، ۸ موعد، ۹ سیستمی */
+IF OBJECT_ID(N'dbo.SAFIR_LEGAL_EVENT', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_LEGAL_EVENT (
+    ID             BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_LEGAL_EVENT PRIMARY KEY,
+    CASE_ID        INT            NULL CONSTRAINT FK_SAFIR_LEGAL_EVENT_CASE REFERENCES dbo.SAFIR_LEGAL_CASE (ID),
+    ITEM_ID        INT            NULL CONSTRAINT FK_SAFIR_LEGAL_EVENT_ITEM REFERENCES dbo.SAFIR_LEGAL_ITEM (ID),
+    ACTION_ID      INT            NULL CONSTRAINT FK_SAFIR_LEGAL_EVENT_ACTION REFERENCES dbo.SAFIR_LEGAL_ACTION (ID),
+    KIND           TINYINT        NOT NULL,
+    EV_DATE        BIGINT         NOT NULL,
+    TITLE          NVARCHAR(200)  NOT NULL,
+    NOTE           NVARCHAR(2000) NULL,
+    /* شماره ابلاغیه سامانه ثنا، فقط برای نوع ۳ */
+    NOTICE_NO      NVARCHAR(50)   NULL,
+    /* موعد؛ RULE_KEY پر = خودکار، MANUAL_DUE = تاریخ را کاربر عوض کرده و محاسبه دوباره دستش نمی‌زند */
+    DUE_DATE       BIGINT         NULL,
+    REMIND_DATE    BIGINT         NULL,
+    RULE_KEY       NVARCHAR(30)   NULL,
+    APPROX         BIT            NOT NULL CONSTRAINT DF_SAFIR_LEGAL_EVENT_APPROX DEFAULT (0),
+    MANUAL_DUE     BIT            NOT NULL CONSTRAINT DF_SAFIR_LEGAL_EVENT_MANUAL DEFAULT (0),
+    SENT_SOON      BIT            NOT NULL CONSTRAINT DF_SAFIR_LEGAL_EVENT_SOON DEFAULT (0),
+    SENT_DUE       BIT            NOT NULL CONSTRAINT DF_SAFIR_LEGAL_EVENT_DUE DEFAULT (0),
+    DONE_DATE      BIGINT         NULL,
+    DONE_NAME      NVARCHAR(100)  NULL,
+    /* وصول و هزینه: پیوند به سطر خزانه یا سند؛ مقدار -1 یعنی سال مالی قبل.
+       LINK_STATE: ۱ = کاربر گفته چک جایگزین پاس شده؛ در پیوند سال قبل، وضعیت پول هنگام ساختن سال تازه (۱ تا ۴) */
+    AMOUNT         DECIMAL(19,0)  NULL,
+    TRS_IDH        INT            NULL,
+    TRS_DOC        INT            NULL,
+    TRS_DATE       BIGINT         NULL,
+    TRS_METHOD     TINYINT        NULL,
+    TRS_SERI       BIGINT         NULL,
+    TRS_BANK       INT            NULL,
+    TRS_DATE_S     BIGINT         NULL,
+    LINK_STATE     TINYINT        NULL,
+    DEED_BASE      INT            NULL,
+    DEED_NO        BIGINT         NULL,
+    /* باطل شدن؛ VOID_NAME خالی = خود برنامه باطل کرده */
+    VOID_AT        DATETIME       NULL,
+    VOID_NAME      NVARCHAR(100)  NULL,
+    VOID_REASON    NVARCHAR(500)  NULL,
+    USERCO         INT            NULL,
+    USER_NAME      NVARCHAR(100)  NULL,
+    CRT            DATETIME       NOT NULL CONSTRAINT DF_SAFIR_LEGAL_EVENT_CRT DEFAULT (GETDATE()),
+    CONSTRAINT CK_SAFIR_LEGAL_EVENT_KIND CHECK (KIND BETWEEN 1 AND 9),
+    CONSTRAINT CK_SAFIR_LEGAL_EVENT_OWNER CHECK (CASE_ID IS NOT NULL OR ITEM_ID IS NOT NULL),
+    CONSTRAINT CK_SAFIR_LEGAL_EVENT_MONEY CHECK (KIND NOT IN (6, 7) OR (AMOUNT IS NOT NULL AND AMOUNT > 0))
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_SAFIR_LEGAL_EVENT_CASE' AND object_id = OBJECT_ID(N'dbo.SAFIR_LEGAL_EVENT'))
+    CREATE INDEX IX_SAFIR_LEGAL_EVENT_CASE ON dbo.SAFIR_LEGAL_EVENT (CASE_ID, ID);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_SAFIR_LEGAL_EVENT_ITEM' AND object_id = OBJECT_ID(N'dbo.SAFIR_LEGAL_EVENT'))
+    CREATE INDEX IX_SAFIR_LEGAL_EVENT_ITEM ON dbo.SAFIR_LEGAL_EVENT (ITEM_ID);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_SAFIR_LEGAL_EVENT_TRS' AND object_id = OBJECT_ID(N'dbo.SAFIR_LEGAL_EVENT'))
+    CREATE INDEX IX_SAFIR_LEGAL_EVENT_TRS ON dbo.SAFIR_LEGAL_EVENT (TRS_IDH) WHERE TRS_IDH IS NOT NULL;
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_SAFIR_LEGAL_EVENT_DUE' AND object_id = OBJECT_ID(N'dbo.SAFIR_LEGAL_EVENT'))
+    CREATE INDEX IX_SAFIR_LEGAL_EVENT_DUE ON dbo.SAFIR_LEGAL_EVENT (DUE_DATE) WHERE DUE_DATE IS NOT NULL AND DONE_DATE IS NULL AND VOID_AT IS NULL;
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_SAFIR_LEGAL_EVENT_RULE' AND object_id = OBJECT_ID(N'dbo.SAFIR_LEGAL_EVENT'))
+    CREATE UNIQUE INDEX UX_SAFIR_LEGAL_EVENT_RULE ON dbo.SAFIR_LEGAL_EVENT (ITEM_ID, RULE_KEY) WHERE RULE_KEY IS NOT NULL AND ITEM_ID IS NOT NULL AND VOID_AT IS NULL;
+GO
+
+IF OBJECT_ID(N'dbo.SAFIR_LEGAL_DOC', N'U') IS NULL
+CREATE TABLE dbo.SAFIR_LEGAL_DOC (
+    ID             INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SAFIR_LEGAL_DOC PRIMARY KEY,
+    OWNER_KIND     NVARCHAR(10)   NOT NULL,
+    OWNER_ID       INT            NOT NULL,
+    TITLE          NVARCHAR(200)  NOT NULL,
+    FILE_NAME      NVARCHAR(260)  NOT NULL,
+    MIME           NVARCHAR(100)  NULL,
+    BYTES          INT            NOT NULL,
+    CONTENT        VARBINARY(MAX) NOT NULL,
+    CRT            DATETIME       NOT NULL CONSTRAINT DF_SAFIR_LEGAL_DOC_CRT DEFAULT (GETDATE()),
+    CRT_USER       INT            NULL,
+    CONSTRAINT CK_SAFIR_LEGAL_DOC_OWNER CHECK (OWNER_KIND IN (N'CASE', N'ITEM', N'ACTION'))
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_SAFIR_LEGAL_DOC_OWNER' AND object_id = OBJECT_ID(N'dbo.SAFIR_LEGAL_DOC'))
+    CREATE INDEX IX_SAFIR_LEGAL_DOC_OWNER ON dbo.SAFIR_LEGAL_DOC (OWNER_KIND, OWNER_ID);
+GO
+
+IF OBJECT_ID(N'dbo.TFORMS', N'U') IS NOT NULL
+BEGIN
+    DECLARE @Grp INT = ISNULL((SELECT TOP 1 GRP FROM dbo.TFORMS WHERE FORMNAME = N'F_USER_PERMITION FORMS'), 1);
+    IF NOT EXISTS (SELECT 1 FROM dbo.TFORMS WHERE FORMNAME = N'LEGAL_REFER')
+        INSERT INTO dbo.TFORMS (FORMNAME, CAPTION, kind, GRP, IDH, CRT)
+        VALUES (N'LEGAL_REFER', N'دایره حقوقی: ارجاع چک', 3, @Grp, (SELECT ISNULL(MAX(IDH), 0) + 1 FROM dbo.TFORMS), GETDATE());
+    IF NOT EXISTS (SELECT 1 FROM dbo.TFORMS WHERE FORMNAME = N'LEGAL_CASE')
+        INSERT INTO dbo.TFORMS (FORMNAME, CAPTION, kind, GRP, IDH, CRT)
+        VALUES (N'LEGAL_CASE', N'دایره حقوقی: پرونده‌ها', 3, @Grp, (SELECT ISNULL(MAX(IDH), 0) + 1 FROM dbo.TFORMS), GETDATE());
+END;
+GO
+
+IF OBJECT_ID(N'dbo.TFORMS', N'U') IS NOT NULL
+   AND OBJECT_ID(N'dbo.SAL_CHEK', N'U') IS NOT NULL
+   AND OBJECT_ID(N'dbo.SALA_DTL', N'U') IS NOT NULL
+BEGIN
+    DECLARE @AdminId INT = (SELECT TOP 1 IDH FROM dbo.TFORMS WHERE FORMNAME = N'F_USER_PERMITION FORMS');
+
+    INSERT INTO dbo.SAL_CHEK (USERCO, [OBJECT], RUN, SEE, INP, UPD, DEL, CRT)
+    SELECT D.IDD, T.IDH,
+           ISNULL(P.RUN, 0), ISNULL(P.SEE, 0), ISNULL(P.INP, 0), ISNULL(P.UPD, 0), ISNULL(P.DEL, 0),
+           GETDATE()
+    FROM dbo.SALA_DTL D
+    CROSS JOIN (SELECT MIN(IDH) AS IDH FROM dbo.TFORMS WHERE FORMNAME IN (N'LEGAL_REFER', N'LEGAL_CASE') GROUP BY FORMNAME) T
+    OUTER APPLY (SELECT TOP 1 S.RUN, S.SEE, S.INP, S.UPD, S.DEL
+                 FROM dbo.SAL_CHEK S
+                 WHERE S.USERCO = D.IDD AND S.[OBJECT] = @AdminId) P
+    WHERE D.IDD IS NOT NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM dbo.SAL_CHEK E
+          WHERE E.USERCO = D.IDD AND E.[OBJECT] = T.IDH
+      );
+END;
+GO
+
+PRINT N'دایره حقوقی: جدول‌های SAFIR_LEGAL_* و فرم‌های LEGAL_REFER و LEGAL_CASE آماده شد.';
+GO";
+    }
+}

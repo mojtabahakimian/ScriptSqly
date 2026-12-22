@@ -4192,7 +4192,7 @@ BEGIN
             ---- ۵-الف) نرخ اجزا در فرمول والدهاي اين سطح
             UPDATE  d
                SET  d.SMABL = ch.Mat + ch.Wage + ch.Oh,
-                    d.MABLK = ROUND((ch.Mat + ch.Wage + ch.Oh) * d.MEGHk, 0)
+                    d.MABLK = (ch.Mat + ch.Wage + ch.Oh) * d.MEGHk
             OUTPUT  @RunId, 'S11', inserted.FNUMB,
                     NULL, TRY_CAST(inserted.CODE AS BIGINT), 'SMABL',
                     deleted.SMABL, inserted.SMABL,
@@ -4255,6 +4255,18 @@ BEGIN
 
         SET @lvl -= 1;
     END
+
+    /* ─── ۵-د) مبلغ کل سطرها بدون گرد کردن ───
+       MABLK = SMABL × MEGHk با اعشار. سند ورود محصول آن را در تعداد تولید
+       ضرب و بعد گرد می‌کند؛ گردِ واحد در اینجا برای مواد ارزان (نمک) از یک
+       در هزار بیشتر می‌شد و CHK-07 می‌ساخت. */
+    IF @WhatIf = 0
+        UPDATE  d
+           SET  d.MABLK = d.SMABL * d.MEGHk
+        FROM    dbo.DTL_MANF  d
+        JOIN    dbo.HEAD_MANF hm ON hm.FNUMB = d.FNUMB AND hm.GHEYMAT = @Month
+        WHERE   d.SMABL IS NOT NULL
+          AND   ABS(ISNULL(d.MABLK, 0) - d.SMABL * d.MEGHk) > 0.001;
 
     /* ─── ۶) ثبت نتيجه در CC_ItemCost ───
        FNUMB اينجا فقط براي نمايش در گزارش است؛ وقتي کالا چند فرمول همان
@@ -5092,9 +5104,9 @@ BEGIN
     UPDATE  d
        SET  d.MEGH  = d.MEGH  + (s.QtyVariance * s.Ratio / p.ProdQty) / vv.NESBAT,
             d.MEGHk = d.MEGHk + (s.QtyVariance * s.Ratio / p.ProdQty),
-            d.MABLK = ROUND(ISNULL(d.SMABL, 0) *
+            d.MABLK = (ISNULL(d.SMABL, 0) *
                             (ISNULL(d.PERT, 0) + d.MEGHk
-                             + (s.QtyVariance * s.Ratio / p.ProdQty)), 0)
+                             + (s.QtyVariance * s.Ratio / p.ProdQty)))
     OUTPUT  @RunId, 'S09', inserted.FNUMB,
             NULL, TRY_CAST(inserted.CODE AS BIGINT), 'MEGHk',
             deleted.MEGHk, inserted.MEGHk,
@@ -6094,7 +6106,7 @@ BEGIN
         UPDATE  d
            SET  d.MEGH  = d.MEGH  + r.MeghDelta,
                 d.MEGHk = d.MEGHk + r.Delta,
-                d.MABLK = ROUND((ISNULL(d.PERT, 0) + d.MEGHk + r.Delta) * r.Rate, 0)
+                d.MABLK = (ISNULL(d.PERT, 0) + d.MEGHk + r.Delta) * r.Rate
         OUTPUT  @RunId, 'MANUAL', inserted.FNUMB,
                 r.ParentCode, TRY_CAST(inserted.CODE AS BIGINT), 'MEGHk',
                 deleted.MEGHk, inserted.MEGHk,

@@ -3414,6 +3414,7 @@ WHERE NOT EXISTS (SELECT 1 FROM TCOD_Countries AS target WHERE target.[Code]=see
                     DabirLetterCustomerScript(db); //Safir: (۱۳۶) وصل نامه دبیرخانه به حساب مشتری (SAFIR_LETTER.CompCod)
                     TechnicalMapPartsScript(db); //Safir: (۱۳۷) مپ شماره فنی گروه کالا با بیش از ۱۰ بخش (CHECK ِ TCOD_MAP_GRP_BYGROUP.MPP)
                     BlockedReturnsScript(db); // Safir 138: RETBLK
+                    FormulaPertMergeScript(db); //Safir: (۱۳۹) حذف ستون پرت فرمول ساخت — PERT به MEGHk ِ DTL_MANF اضافه می شود
                     AiReadOnlyRoleSyncScript(db); //Safir: مشاور ارشد (۱۲۵) — DENY ِ safir_ai_reader هم‌سان با فهرستِ ممنوعِ AiSqlGuard (همیشه آخر بماند)
                 }
 

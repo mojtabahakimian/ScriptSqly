@@ -3416,6 +3416,7 @@ WHERE NOT EXISTS (SELECT 1 FROM TCOD_Countries AS target WHERE target.[Code]=see
                     BlockedReturnsScript(db); // Safir 138: RETBLK
                     FormulaPertMergeScript(db); //Safir: (۱۳۹) حذف ستون پرت فرمول ساخت — PERT به MEGHk ِ DTL_MANF اضافه می شود
                     LegalScript(db); //Safir: دایره حقوقی (۱۴۰) — پرونده چک‌های برگشتی (SAFIR_LEGAL_*) و فرم‌های LEGAL_REFER و LEGAL_CASE
+                    NtswScript(db); //Safir: سامانه جامع تجارت (۱۴۲) — تنظیم کالا، مشتری و انبار، وضعیت ثبت و فایل‌ها (SAFIR_NTSW_*) و فرم SAFIR_NTSW
                     AiReadOnlyRoleSyncScript(db); //Safir: مشاور ارشد (۱۲۵) — DENY ِ safir_ai_reader هم‌سان با فهرستِ ممنوعِ AiSqlGuard (همیشه آخر بماند)
                 }
 

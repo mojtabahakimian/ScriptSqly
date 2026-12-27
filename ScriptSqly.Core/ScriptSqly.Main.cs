@@ -3421,6 +3421,7 @@ WHERE NOT EXISTS (SELECT 1 FROM TCOD_Countries AS target WHERE target.[Code]=see
                     Data2LogScript(db); //Safir: (۱۴۳) سابقه انتقال برگه‌ها به دیتای دو و اخطار ارسال تکراری (SAFIR_DATA2_LOG)
                     TelegramChatScript(db); //Safir: (۱۴۴) تلگرام — افرادی که ربات شرکت را Start کرده و شماره خود را فرستاده اند (SAFIR_TELEGRAM_CHAT)
                     WeighbridgeScript(db); //Safir: (۱۴۵) توزین باسکول — قبض، دفتر وزن‌ها و وصل به رسید و حواله (SAFIR_WEIGH_*) و فرم‌های SAFIR_SCALE
+                    PortalMessagesScript(db); //Safir: (۱۴۶) پیام در پرتال مشتری — شناسه پایدار گفتگوی هر مشتری (SAFIR_PORTAL_CUST.MSG_KEY)
                     AiReadOnlyRoleSyncScript(db); //Safir: مشاور ارشد (۱۲۵) — DENY ِ safir_ai_reader هم‌سان با فهرستِ ممنوعِ AiSqlGuard (همیشه آخر بماند)
                 }
 
